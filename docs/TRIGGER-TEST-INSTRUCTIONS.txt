@@ -1,0 +1,25 @@
+Impulse VI - Xbox Impulse Trigger Test (v0.1.0-test.1)
+=======================================================
+
+This archive contains ONLY the standalone trigger hardware/API test tool.
+It is NOT the GTA VI / VODKA .asi mod yet.
+
+What this test checks:
+1. Controller detection via SDL3 (if SDL3.dll is next to the exe, in PATH,
+   or passed with --sdl3) and via Windows.Gaming.Input (WGI).
+2. Whether LT and RT impulse trigger motors vibrate independently while the
+   main grip/body motors remain completely OFF.
+
+How to run:
+1. Connect your Xbox controller (USB-C, Xbox Wireless Adapter, or Bluetooth).
+2. Open PowerShell or Command Prompt in this folder and keep the window focused.
+3. Run:
+     .\impulse-vi-trigger-test.exe
+   Or point it at VODKA's SDL3.dll:
+     .\impulse-vi-trigger-test.exe --sdl3 "C:\Path\To\VODKA\SDL3.dll"
+
+What you should feel:
+- Stage 1: ONLY the left trigger (LT) vibrates. Body grips stay still.
+- Stage 2: ONLY the right trigger (RT) vibrates. Body grips stay still.
+- Stage 3: BOTH triggers (LT + RT) vibrate. Body grips stay still.
+- End: All vibration stops immediately.

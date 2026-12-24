@@ -1,0 +1,62 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-win64:
+    name: Build & Test (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Run unit tests
+        run: cargo test --workspace --locked
+
+      - name: Build release artifacts (Windows x64)
+        run: cargo build --release --workspace --locked
+
+      - name: Stage release archive
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force dist/staging/mods, dist/staging/tools | Out-Null
+          Copy-Item target/release/impulse_vi.dll dist/staging/mods/impulse_vi.asi
+          Copy-Item docs/impulse_vi.ini dist/staging/mods/impulse_vi.ini
+          Copy-Item target/release/impulse-vi-trigger-test.exe dist/staging/tools/
+          Copy-Item README.md dist/staging/
+          Copy-Item README.ru.md dist/staging/
+          Copy-Item LICENSE dist/staging/
+          Copy-Item docs/INSTALL.txt dist/staging/
+          Copy-Item docs/index.html dist/staging/configurator.html
+          Compress-Archive -Path dist/staging/* -DestinationPath dist/Impulse-VI-win64.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: impulse-vi-win64
+          path: dist/Impulse-VI-win64.zip

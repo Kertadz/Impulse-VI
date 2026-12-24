@@ -1,0 +1,48 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Release & packaging outputs
+/dist/
+*.zip
+*.7z
+
+# Compiled binaries & mod artifacts
+*.exe
+*.dll
+*.asi
+*.lib
+*.exp
+*.pdb
+*.so
+*.dylib
+
+# VODKA / GTA VI game files & proprietary SDKs (never commit)
+/vodka/
+/sdk/
+/game/
+ViceHook*
+vise*
+shvi*
+zLarp*
+SDL3*
+xinput*
+natives.h
+vicehook.h
+
+# Logs, local overrides, secrets, and personal paths
+*.log
+*.local.*
+.env
+.env.*
+*.token
+*.key
+*.pem
+
+# IDE / OS junk
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store

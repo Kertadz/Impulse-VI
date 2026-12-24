@@ -1,0 +1,33 @@
+Impulse VI v0.1.0-alpha.1 - Installation & Quick Guide
+======================================================
+
+1. Make sure your Xbox controller is running in GIP / Xbox One mode:
+   - Official Xbox One / Series controllers work out of the box over USB or Xbox Wireless Adapter.
+   - On GameSir G7 Pro (and similar 1000 Hz controllers), switch Polling Rate to 250 Hz or 500 Hz
+     in GameSir Nexus so Windows sees "Xbox One Game Controller" instead of "Xbox 360 Controller".
+
+2. Optional hardware check before launching the game:
+   Run tools\impulse-vi-trigger-test.exe while keeping focus on the test window.
+   Confirm LT, RT, and LT+RT vibrate independently with body motors off.
+
+3. Install the mod (choose ONE folder in your VODKA directory):
+   - Recommended: copy impulse_vi.asi and impulse_vi.ini into VODKA\mods\
+     (loaded directly by vodka.exe, independent of VISE ABI updates)
+   - Alternative: copy impulse_vi.asi and impulse_vi.ini into VODKA\plugins\
+     (loaded by VISE as a plain ASI)
+
+4. Configure anytime (optional):
+   Open configurator.html in any browser (or the online GitHub Pages configurator)
+   to adjust intensities, presets, and motor curve settings and save impulse_vi.ini
+   (auto-reloaded every ~1 second while playing).
+
+5. Launch the game and check impulse_vi.log in the same folder as impulse_vi.asi.
+   It logs:
+   - Located game_scarlett_master.exe
+   - Hooked host XInputSetState IAT
+   - Hooked pad apply slot
+   - WGI gamepad ready
+   - L2/R2 DualSense trigger effect transitions (when debug_log = true)
+
+6. Uninstall:
+   Delete impulse_vi.asi, impulse_vi.ini, and impulse_vi.log.

@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Impulse VI — Trigger Configurator</title>
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --panel: #141923;
+      --panel-alt: #1a2130;
+      --border: #263042;
+      --text: #e8eef7;
+      --muted: #8f9db3;
+      --accent: #107c10;
+      --accent-bright: #22c55e;
+      --lt: #38bdf8;
+      --rt: #fb923c;
+      --warn: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #162235 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 20px 56px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 18px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.65rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.14);
+      color: var(--accent-bright);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+    .brand p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .lang-btn, .btn {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.05s;
+    }
+    .lang-btn:hover, .btn:hover { border-color: #4b5d7a; background: #20293b; }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: #16a34a;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #15803d; border-color: var(--accent-bright); }
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+      align-items: center;
+    }
+    .presets-label {
+      color: var(--muted);
+      font-size: 0.84rem;
+      margin-right: 4px;
+    }
+    .preset-chip {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .preset-chip:hover { border-color: var(--accent-bright); color: var(--accent-bright); }
+    .preset-chip.active {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: var(--accent-bright);
+      color: var(--accent-bright);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.95fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1rem;
+      color: #f3f7fc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(38, 48, 66, 0.65);
+    }
+    .toggle-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .param {
+      margin-bottom: 14px;
+    }
+    .param:last-child { margin-bottom: 0; }
+    .param-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .param-title { font-size: 0.9rem; font-weight: 600; }
+    .param-key { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
+    .param-val {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      color: var(--accent-bright);
+      min-width: 58px;
+      text-align: right;
+    }
+    .param-desc {
+      margin: 2px 0 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-bright);
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent-bright);
+      cursor: pointer;
+    }
+    canvas {
+      width: 100%;
+      height: 220px;
+      background: #0d121a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: block;
+    }
+    .legend {
+      display: flex;
+      gap: 16px;
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 280px;
+      background: #0b0f16;
+      color: #d6e4f7;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      line-height: 1.45;
+      resize: vertical;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--accent-bright);
+      min-height: 18px;
+    }
+    .note {
+      font-size: 0.8rem;
+      color: var(--muted);
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 12px;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 0.82em;
+      color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>Impulse VI <span class="badge" data-i18n="subtitleBadge">Live INI Configurator</span></h1>
+        <p data-i18n="subtitle">Fine-tune LT / RT Impulse Trigger strength, motor floor, curve, and weapon kick for GTA VI / VODKA.</p>
+      </div>
+      <div class="header-actions">
+        <button class="lang-btn" id="langToggle" type="button">RU / EN</button>
+      </div>
+    </header>
+
+    <div class="presets">
+      <span class="presets-label" data-i18n="presetsLabel">Presets:</span>
+      <button class="preset-chip active" data-preset="default" type="button" data-i18n="presetDefault">GameSir G7 Pro (Default)</button>
+      <button class="preset-chip" data-preset="punchy" type="button" data-i18n="presetPunchy">Punchy / Strong Kick</button>
+      <button class="preset-chip" data-preset="xbox" type="button" data-i18n="presetXbox">Official Xbox Pad</button>
+      <button class="preset-chip" data-preset="subtle" type="button" data-i18n="presetSubtle">Subtle / Competitive</button>
+    </div>
+
+    <div class="grid">
+      <div>
+        <section class="card">
+          <h2 data-i18n="secGeneral">General</h2>
+          <div class="toggle-row">
+            <div>
+              <div class="param-title" data-i18n="lblEnabled">Enable Mod <span class="param-key">enabled</span></div>
+              <div class="param-desc" data-i18n="descEnabled">Master switch for LT/RT trigger rumble without removing impulse_vi.asi.</div>
+            </div>
+            <input type="checkbox" id="enabled" checked />
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="param-title" data-i18n="lblDebug">Diagnostic Log <span class="param-key">debug_log</span></div>
+              <div class="param-desc" data-i18n="descDebug">Write hook diagnostics and effect transitions to impulse_vi.log.</div>
+            </div>
+            <input type="checkbox" id="debug_log" checked />
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 data-i18n="secTriggers">Triggers &amp; Effect Scales</h2>
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblLeft">Left Trigger (LT)</span> <span class="param-key">left_intensity</span></span>
+              <span class="param-val" id="val_left_intensity">1.00</span>
+            </div>
+            <input type="range" id="left_intensity" min="0" max="1.5" step="0.05" value="1.00" />
+            <p class="param-desc" data-i18n="descLeft">Overall LT multiplier (aiming / brake). Above 1.0 amplifies light effects.</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblRight">Right Trigger (RT)</span> <span class="param-key">right_intensity</span></span>
+              <span class="param-val" id="val_right_intensity">1.00</span>
+            </div>
+            <input type="range" id="right_intensity" min="0" max="1.5" step="0.05" value="1.00" />
+            <p class="param-desc" data-i18n="descRight">Overall RT multiplier (shooting / throttle).</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblResistScale">Resistance Effect Scale</span> <span class="param-key">resistance_scale</span></span>
+              <span class="param-val" id="val_resistance_scale">0.90</span>
+            </div>
+            <input type="range" id="resistance_scale" min="0" max="1.5" step="0.05" value="0.90" />
+            <p class="param-desc" data-i18n="descResistScale">Intensity scaling for Feedback, MultiFeedback, SlopeFeedback, and Weapon take-up.</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblVibScale">Vibration Effect Scale</span> <span class="param-key">vibration_scale</span></span>
+              <span class="param-val" id="val_vibration_scale">1.00</span>
+            </div>
+            <input type="range" id="vibration_scale" min="0" max="1.5" step="0.05" value="1.00" />
+            <p class="param-desc" data-i18n="descVibScale">Intensity scaling for rhythmic DualSense Vibration effects (kinds 5 and 9).</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 data-i18n="secTuning">Detailed ERM Motor Tuning</h2>
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblFloor">Motor Spin Floor</span> <span class="param-key">erm_floor</span></span>
+              <span class="param-val" id="val_erm_floor">0.28</span>
+            </div>
+            <input type="range" id="erm_floor" min="0" max="0.6" step="0.02" value="0.28" />
+            <p class="param-desc" data-i18n="descFloor">Minimum motor drive for DualSense strengths 1..2 so trigger motors overcome static friction.</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblExp">Response Curve Exponent</span> <span class="param-key">curve_exponent</span></span>
+              <span class="param-val" id="val_curve_exponent">0.85</span>
+            </div>
+            <input type="range" id="curve_exponent" min="0.4" max="2.0" step="0.05" value="0.85" />
+            <p class="param-desc" data-i18n="descExp">Below 1.0 boosts light strengths (1..3); above 1.0 creates a sharper ramp near full strength.</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblWeaponMs">Weapon Break Kick Duration</span> <span class="param-key">weapon_pulse_ms</span></span>
+              <span class="param-val" id="val_weapon_pulse_ms">95 ms</span>
+            </div>
+            <input type="range" id="weapon_pulse_ms" min="25" max="200" step="5" value="95" />
+            <p class="param-desc" data-i18n="descWeaponMs">Total length of each shot kick (~63% full peak + ~37% decay tail).</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblBiteMs">Resistance Bite Duration</span> <span class="param-key">bite_pulse_ms</span></span>
+              <span class="param-val" id="val_bite_pulse_ms">55 ms</span>
+            </div>
+            <input type="range" id="bite_pulse_ms" min="15" max="150" step="5" value="55" />
+            <p class="param-desc" data-i18n="descBiteMs">Crisp tactile accent pulse when entering a stiffer resistance zone.</p>
+          </div>
+
+          <div class="param">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblRestDz">Untouched Rest Deadzone</span> <span class="param-key">rest_deadzone</span></span>
+              <span class="param-val" id="val_rest_deadzone">0.03</span>
+            </div>
+            <input type="range" id="rest_deadzone" min="0" max="0.2" step="0.01" value="0.03" />
+            <p class="param-desc" data-i18n="descRestDz">Trigger pull threshold below which faint preload (1/8) stays silent when untouched.</p>
+          </div>
+        </section>
+      </div>
+
+      <div>
+        <section class="card">
+          <h2 data-i18n="secPreview">Response Curve Preview</h2>
+          <canvas id="curveCanvas" width="480" height="220"></canvas>
+          <div class="legend">
+            <span><span class="dot" style="background: var(--lt)"></span><span data-i18n="legLT">LT Steady Hold</span></span>
+            <span><span class="dot" style="background: var(--rt)"></span><span data-i18n="legRT">RT Weapon Kick Peak</span></span>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>
+            <span>impulse_vi.ini</span>
+            <button class="btn" id="importBtn" type="button" data-i18n="btnImport">Open INI...</button>
+          </h2>
+          <input type="file" id="fileInput" accept=".ini,.txt" hidden />
+          <textarea id="iniOutput" spellcheck="false"></textarea>
+          <div class="toolbar">
+            <button class="btn btn-primary" id="saveDirectBtn" type="button" data-i18n="btnSaveDirect">Save directly to mods\impulse_vi.ini</button>
+            <button class="btn" id="downloadBtn" type="button" data-i18n="btnDownload">Download INI</button>
+            <button class="btn" id="copyBtn" type="button" data-i18n="btnCopy">Copy</button>
+          </div>
+          <div class="status" id="statusMsg"></div>
+          <div class="note" data-i18n="hotReloadNote">
+            Tip: <code>impulse_vi.asi</code> automatically reloads <code>impulse_vi.ini</code> about once per second while GTA VI / VODKA is running — you can save changes without restarting the game.
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const I18N = {
+      en: {
+        subtitleBadge: "Live INI Configurator",
+        subtitle: "Fine-tune LT / RT Impulse Trigger strength, motor floor, curve, and weapon kick for GTA VI / VODKA.",
+        presetsLabel: "Presets:",
+        presetDefault: "GameSir G7 Pro (Default)",
+        presetPunchy: "Punchy / Strong Kick",
+        presetXbox: "Official Xbox Pad",
+        presetSubtle: "Subtle / Competitive",
+        secGeneral: "General",
+        lblEnabled: 'Enable Mod <span class="param-key">enabled</span>',
+        descEnabled: "Master switch for LT/RT trigger rumble without removing impulse_vi.asi.",
+        lblDebug: 'Diagnostic Log <span class="param-key">debug_log</span>',
+        descDebug: "Write hook diagnostics and effect transitions to impulse_vi.log.",
+        secTriggers: "Triggers & Effect Scales",
+        lblLeft: 'Left Trigger (LT) <span class="param-key">left_intensity</span>',
+        descLeft: "Overall LT multiplier (aiming / brake). Above 1.0 amplifies light effects.",
+        lblRight: 'Right Trigger (RT) <span class="param-key">right_intensity</span>',
+        descRight: "Overall RT multiplier (shooting / throttle).",
+        lblResistScale: 'Resistance Effect Scale <span class="param-key">resistance_scale</span>',
+        descResistScale: "Intensity scaling for Feedback, MultiFeedback, SlopeFeedback, and Weapon take-up.",
+        lblVibScale: 'Vibration Effect Scale <span class="param-key">vibration_scale</span>',
+        descVibScale: "Intensity scaling for rhythmic DualSense Vibration effects (kinds 5 and 9).",
+        secTuning: "Detailed ERM Motor Tuning",
+        lblFloor: 'Motor Spin Floor <span class="param-key">erm_floor</span>',
+        descFloor: "Minimum motor drive for DualSense strengths 1..2 so trigger motors overcome static friction.",
+        lblExp: 'Response Curve Exponent <span class="param-key">curve_exponent</span>',
+        descExp: "Below 1.0 boosts light strengths (1..3); above 1.0 creates a sharper ramp near full strength.",
+        lblWeaponMs: 'Weapon Break Kick Duration <span class="param-key">weapon_pulse_ms</span>',
+        descWeaponMs: "Total length of each shot kick (~63% full peak + ~37% decay tail).",
+        lblBiteMs: 'Resistance Bite Duration <span class="param-key">bite_pulse_ms</span>',
+        descBiteMs: "Crisp tactile accent pulse when entering a stiffer resistance zone.",
+        lblRestDz: 'Untouched Rest Deadzone <span class="param-key">rest_deadzone</span>',
+        descRestDz: "Trigger pull threshold below which faint preload (1/8) stays silent when untouched.",
+        secPreview: "Response Curve Preview",
+        legLT: "LT Steady Hold",
+        legRT: "RT Weapon Kick Peak",
+        btnImport: "Open INI...",
+        btnSaveDirect: "Save directly to impulse_vi.ini",
+        btnDownload: "Download INI",
+        btnCopy: "Copy",
+        hotReloadNote: "Tip: <code>impulse_vi.asi</code> automatically reloads <code>impulse_vi.ini</code> about once per second while GTA VI / VODKA is running — you can save changes without restarting the game.",
+        msgCopied: "Copied impulse_vi.ini to clipboard.",
+        msgDownloaded: "Downloaded impulse_vi.ini.",
+        msgSavedDirect: "Saved directly! Active in game within ~1 second.",
+        msgLoaded: "Loaded settings from file.",
+        msgNoSaveApi: "Direct save isn't supported in this browser — downloading instead."
+      },
+      ru: {
+        subtitleBadge: "Конфигуратор INI",
+        subtitle: "Тонкая настройка силы курков LT / RT, порога раскрутки моторчиков, кривой и импульса отдачи для GTA VI / VODKA.",
+        presetsLabel: "Пресеты:",
+        presetDefault: "GameSir G7 Pro (По умолчанию)",
+        presetPunchy: "Мощный / Жёсткий кик",
+        presetXbox: "Оригинальный геймпад Xbox",
+        presetSubtle: "Мягкий / Тихий",
+        secGeneral: "Основные",
+        lblEnabled: 'Включить мод <span class="param-key">enabled</span>',
+        descEnabled: "Главный переключатель вибрации LT/RT без удаления impulse_vi.asi.",
+        lblDebug: 'Диагностический лог <span class="param-key">debug_log</span>',
+        descDebug: "Записывать статусы хуков и смену эффектов в impulse_vi.log.",
+        secTriggers: "Курки и множители эффектов",
+        lblLeft: 'Левый курок (LT) <span class="param-key">left_intensity</span>',
+        descLeft: "Общий множитель LT (прицеливание / тормоз). Выше 1.0 усиливает слабые эффекты.",
+        lblRight: 'Правый курок (RT) <span class="param-key">right_intensity</span>',
+        descRight: "Общий множитель RT (стрельба / газ).",
+        lblResistScale: 'Масштаб сопротивлений <span class="param-key">resistance_scale</span>',
+        descResistScale: "Сила эффектов Feedback, MultiFeedback, SlopeFeedback и преднатяга Weapon.",
+        lblVibScale: 'Масштаб вибрации <span class="param-key">vibration_scale</span>',
+        descVibScale: "Сила ритмических эффектов DualSense Vibration (типы 5 и 9).",
+        secTuning: "Детальный тюнинг моторчиков ERM",
+        lblFloor: 'Порог раскрутки моторов <span class="param-key">erm_floor</span>',
+        descFloor: "Минимальная мощность для слабых сил DualSense (1..2), чтобы моторчики уверенно трогались.",
+        lblExp: 'Экспонента кривой <span class="param-key">curve_exponent</span>',
+        descExp: "Ниже 1.0 усиливает слабые силы (1..3); выше 1.0 сильнее выделяет тяжёлые упоры.",
+        lblWeaponMs: 'Длительность отдачи выстрела <span class="param-key">weapon_pulse_ms</span>',
+        descWeaponMs: "Общая длительность пинка при выстреле (~63% пик + ~37% спад).",
+        lblBiteMs: 'Длительность ступеньки зоны <span class="param-key">bite_pulse_ms</span>',
+        descBiteMs: "Короткий акцент при переходе в более жёсткую зону сопротивления.",
+        lblRestDz: 'Мёртвая зона в покое <span class="param-key">rest_deadzone</span>',
+        descRestDz: "Ход курка, ниже которого фоновая преднагрузка (1/8) не шумит, пока курок не трогают.",
+        secPreview: "График отдачи (сила DualSense 1..8)",
+        legLT: "LT удержание сопротивления",
+        legRT: "RT пик выстрела (Weapon)",
+        btnImport: "Открыть INI...",
+        btnSaveDirect: "Сохранить прямо в impulse_vi.ini",
+        btnDownload: "Скачать INI",
+        btnCopy: "Копировать",
+        hotReloadNote: "Подсказка: <code>impulse_vi.asi</code> автоматически перечитывает <code>impulse_vi.ini</code> примерно раз в секунду прямо во время игры — перезапускать игру не нужно.",
+        msgCopied: "Содержимое impulse_vi.ini скопировано в буфер.",
+        msgDownloaded: "Файл impulse_vi.ini скачан.",
+        msgSavedDirect: "Файл сохранён напрямую! Изменения применятся в игре в течение ~1 сек.",
+        msgLoaded: "Настройки загружены из файла.",
+        msgNoSaveApi: "Прямое сохранение недоступно в этом браузере — скачиваю файл."
+      }
+    };
+
+    const PRESETS = {
+      default: {
+        enabled: true, debug_log: true,
+        left_intensity: 1.00, right_intensity: 1.00,
+        resistance_scale: 0.90, vibration_scale: 1.00,
+        erm_floor: 0.28, curve_exponent: 0.85,
+        weapon_pulse_ms: 95, bite_pulse_ms: 55, rest_deadzone: 0.03
+      },
+      punchy: {
+        enabled: true, debug_log: true,
+        left_intensity: 1.15, right_intensity: 1.20,
+        resistance_scale: 1.10, vibration_scale: 1.15,
+        erm_floor: 0.34, curve_exponent: 0.75,
+        weapon_pulse_ms: 115, bite_pulse_ms: 65, rest_deadzone: 0.03
+      },
+      xbox: {
+        enabled: true, debug_log: true,
+        left_intensity: 1.00, right_intensity: 1.00,
+        resistance_scale: 0.80, vibration_scale: 1.00,
+        erm_floor: 0.20, curve_exponent: 1.00,
+        weapon_pulse_ms: 80, bite_pulse_ms: 45, rest_deadzone: 0.03
+      },
+      subtle: {
+        enabled: true, debug_log: false,
+        left_intensity: 0.80, right_intensity: 0.85,
+        resistance_scale: 0.65, vibration_scale: 0.80,
+        erm_floor: 0.18, curve_exponent: 1.15,
+        weapon_pulse_ms: 65, bite_pulse_ms: 40, rest_deadzone: 0.04
+      }
+    };
+
+    const KEYS = [
+      "enabled", "debug_log",
+      "left_intensity", "right_intensity",
+      "resistance_scale", "vibration_scale",
+      "erm_floor", "curve_exponent",
+      "weapon_pulse_ms", "bite_pulse_ms", "rest_deadzone"
+    ];
+
+    let lang = (navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en";
+    let savedHandle = null;
+
+    function getState() {
+      return {
+        enabled: document.getElementById("enabled").checked,
+        debug_log: document.getElementById("debug_log").checked,
+        left_intensity: parseFloat(document.getElementById("left_intensity").value),
+        right_intensity: parseFloat(document.getElementById("right_intensity").value),
+        resistance_scale: parseFloat(document.getElementById("resistance_scale").value),
+        vibration_scale: parseFloat(document.getElementById("vibration_scale").value),
+        erm_floor: parseFloat(document.getElementById("erm_floor").value),
+        curve_exponent: parseFloat(document.getElementById("curve_exponent").value),
+        weapon_pulse_ms: parseInt(document.getElementById("weapon_pulse_ms").value, 10),
+        bite_pulse_ms: parseInt(document.getElementById("bite_pulse_ms").value, 10),
+        rest_deadzone: parseFloat(document.getElementById("rest_deadzone").value)
+      };
+    }
+
+    function applyState(st) {
+      document.getElementById("enabled").checked = Boolean(st.enabled);
+      document.getElementById("debug_log").checked = Boolean(st.debug_log);
+      for (const k of KEYS) {
+        if (k === "enabled" || k === "debug_log") continue;
+        if (st[k] !== undefined) {
+          document.getElementById(k).value = st[k];
+        }
+      }
+      refreshAll();
+    }
+
+    function renderIni(st) {
+      return `# Impulse VI Configuration
+# Changes are reloaded automatically about once per second while playing.
+
+[general]
+enabled = ${st.enabled}
+debug_log = ${st.debug_log}
+resistance_scale = ${st.resistance_scale.toFixed(2)}
+vibration_scale = ${st.vibration_scale.toFixed(2)}
+
+[triggers]
+left_intensity = ${st.left_intensity.toFixed(2)}
+right_intensity = ${st.right_intensity.toFixed(2)}
+
+[tuning]
+erm_floor = ${st.erm_floor.toFixed(2)}
+curve_exponent = ${st.curve_exponent.toFixed(2)}
+weapon_pulse_ms = ${st.weapon_pulse_ms}
+bite_pulse_ms = ${st.bite_pulse_ms}
+rest_deadzone = ${st.rest_deadzone.toFixed(2)}
+`;
+    }
+
+    function parseIniText(text) {
+      const next = { ...PRESETS.default };
+      for (const raw of text.split(/\r?\n/)) {
+        const clean = raw.split(/[;#]/)[0].trim();
+        if (!clean || clean.startsWith("[")) continue;
+        const eq = clean.indexOf("=");
+        if (eq < 0) continue;
+        const key = clean.slice(0, eq).trim().toLowerCase();
+        const val = clean.slice(eq + 1).trim();
+        if (key === "enabled" || key === "debug_log") {
+          next[key] = ["1", "true", "yes", "on"].includes(val.toLowerCase());
+        } else if (key === "weapon_pulse_ms" || key === "bite_pulse_ms") {
+          const n = parseInt(val, 10);
+          if (Number.isFinite(n)) next[key] = n;
+        } else if (key in next) {
+          const f = parseFloat(val);
+          if (Number.isFinite(f)) next[key] = f;
+        }
+      }
+      return next;
+    }
+
+    function drawCurve(st) {
+      const canvas = document.getElementById("curveCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 42, padR = 16, padT = 18, padB = 30;
+      const gw = w - padL - padR;
+      const gh = h - padT - padB;
+
+      ctx.strokeStyle = "#222c3c";
+      ctx.lineWidth = 1;
+      ctx.font = "11px monospace";
+      ctx.fillStyle = "#7e8ea6";
+      for (let pct = 0; pct <= 100; pct += 25) {
+        const y = padT + gh * (1 - pct / 100);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + gw, y);
+        ctx.stroke();
+        ctx.fillText(pct + "%", 6, y + 4);
+      }
+
+      for (let s = 1; s <= 8; s++) {
+        const x = padL + ((s - 1) / 7) * gw;
+        ctx.fillText("S" + s, x - 7, h - 10);
+      }
+
+      const curved = (s) => st.erm_floor + (1 - st.erm_floor) * Math.pow(s / 8, st.curve_exponent);
+
+      const plot = (color, fn) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let s = 1; s <= 8; s++) {
+          const x = padL + ((s - 1) / 7) * gw;
+          const yVal = st.enabled ? Math.max(0, Math.min(1, fn(s))) : 0;
+          const y = padT + gh * (1 - yVal);
+          if (s === 1) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        for (let s = 1; s <= 8; s++) {
+          const x = padL + ((s - 1) / 7) * gw;
+          const yVal = st.enabled ? Math.max(0, Math.min(1, fn(s))) : 0;
+          const y = padT + gh * (1 - yVal);
+          ctx.beginPath();
+          ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      plot("#38bdf8", (s) => curved(s) * st.resistance_scale * 0.92 * st.left_intensity);
+      plot("#fb923c", (s) => (0.42 + 0.58 * curved(s)) * st.right_intensity);
+    }
+
+    function refreshAll() {
+      const st = getState();
+      document.getElementById("val_left_intensity").textContent = st.left_intensity.toFixed(2);
+      document.getElementById("val_right_intensity").textContent = st.right_intensity.toFixed(2);
+      document.getElementById("val_resistance_scale").textContent = st.resistance_scale.toFixed(2);
+      document.getElementById("val_vibration_scale").textContent = st.vibration_scale.toFixed(2);
+      document.getElementById("val_erm_floor").textContent = st.erm_floor.toFixed(2);
+      document.getElementById("val_curve_exponent").textContent = st.curve_exponent.toFixed(2);
+      document.getElementById("val_weapon_pulse_ms").textContent = st.weapon_pulse_ms + " ms";
+      document.getElementById("val_bite_pulse_ms").textContent = st.bite_pulse_ms + " ms";
+      document.getElementById("val_rest_deadzone").textContent = st.rest_deadzone.toFixed(2);
+      document.getElementById("iniOutput").value = renderIni(st);
+      drawCurve(st);
+    }
+
+    function applyLang() {
+      const dict = I18N[lang];
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.innerHTML = dict[key];
+      });
+    }
+
+    function setStatus(key) {
+      document.getElementById("statusMsg").textContent = I18N[lang][key] || key;
+    }
+
+    document.getElementById("langToggle").addEventListener("click", () => {
+      lang = lang === "en" ? "ru" : "en";
+      applyLang();
+      refreshAll();
+    });
+
+    document.querySelectorAll(".preset-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+        btn.classList.add("active");
+        applyState(PRESETS[btn.dataset.preset]);
+      });
+    });
+
+    KEYS.forEach((k) => {
+      document.getElementById(k).addEventListener("input", () => {
+        document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+        refreshAll();
+      });
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(document.getElementById("iniOutput").value);
+      setStatus("msgCopied");
+    });
+
+    function triggerDownload() {
+      const blob = new Blob([document.getElementById("iniOutput").value], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "impulse_vi.ini";
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus("msgDownloaded");
+    }
+
+    document.getElementById("downloadBtn").addEventListener("click", triggerDownload);
+
+    document.getElementById("saveDirectBtn").addEventListener("click", async () => {
+      if (!window.showSaveFilePicker) {
+        setStatus("msgNoSaveApi");
+        triggerDownload();
+        return;
+      }
+      try {
+        if (!savedHandle) {
+          savedHandle = await window.showSaveFilePicker({
+            suggestedName: "impulse_vi.ini",
+            types: [{ description: "INI Config", accept: { "text/plain": [".ini"] } }]
+          });
+        }
+        const writable = await savedHandle.createWritable();
+        await writable.write(document.getElementById("iniOutput").value);
+        await writable.close();
+        setStatus("msgSavedDirect");
+      } catch (e) {
+        if (e && e.name !== "AbortError") {
+          savedHandle = null;
+          setStatus("msgNoSaveApi");
+          triggerDownload();
+        }
+      }
+    });
+
+    document.getElementById("importBtn").addEventListener("click", () => {
+      document.getElementById("fileInput").click();
+    });
+
+    document.getElementById("fileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      applyState(parseIniText(text));
+      setStatus("msgLoaded");
+      e.target.value = "";
+    });
+
+    applyLang();
+    refreshAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+[workspace]
+members = ["crates/trigger-test", "crates/impulse-asi"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2021"
+authors = ["Kertadz"]
+description = "Impulse VI - Xbox Impulse Trigger support for GTA VI / VODKA"
+repository = "https://github.com/Kertadz/Impulse-VI"
