@@ -17,16 +17,16 @@
 *.so
 *.dylib
 
-# VODKA / GTA VI game files & proprietary SDKs (never commit)
+# VODKA / GTA VI game files & proprietary SDKs in root (never commit)
 /vodka/
 /sdk/
 /game/
-ViceHook*
-vise*
-shvi*
-zLarp*
-SDL3*
-xinput*
+/ViceHook*
+/vise*
+/shvi*
+/zLarp*
+/SDL3*
+/xinput*
 natives.h
 vicehook.h
 
