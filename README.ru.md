@@ -18,8 +18,8 @@ Impulse VI сохраняет штатную вибрацию корпуса к�
    - `vodka.exe` перехватывает слот указателя применения эффектов контроллера по смещению `game_base + 0x065F1CF0` (оригинальный RVA `0x00C16250`) и передаёт объекты эффектов `L2` (`target = 2`) и `R2` (`target = 3`): `Off`, `Feedback`, `Weapon`, `Vibration`, `MultiFeedback`, `SlopeFeedback`.
    - Когда подключён только контроллер Xbox, `vodka.exe` держит пересылку на PS-геймпад в режиме ожидания. `impulse_vi.asi` аккуратно цепляется к `[game_base + 0x065F1CF0]` поверх цепочки `vodka.exe`, читает исходные параметры эффектов и переводит их силу, точки срыва (`Weapon`), переходы зон и ритмику на моторы `LeftTrigger` и `RightTrigger`.
    - `impulse_vi.asi` **не** подменяет эффекты игры выдуманной вибрацией от нажатия курков или оборотов двигателя: когда игровой эффект выключен, курки молчат (`0.0`).
-2. **Сохранение обычной вибрации корпуса:**
-   - При каждом обновлении `Windows.Gaming.Input::Gamepad::SetVibration` передаются актуальные значения моторов корпуса (`LeftMotor` / `RightMotor`) вместе с вычисленными значениями курков, а оригинальный `XInputSetState` пробрасывается без изменений.
+2. **Сохранение обычной вибрации корпуса (`SDL_RumbleGamepad` + `XInputSetState`):**
+   - Мод перехватывает как `SDL3.dll!SDL_RumbleGamepad` (с учётом таймера `duration_ms`), так и IAT `xinput1_4.dll!XInputSetState`, не меняя сами вызовы игры, и подставляет актуальные значения `LeftMotor` / `RightMotor` в каждый `WGI Gamepad::SetVibration` вместе с вычисленными значениями курков.
 3. **Совместимость с загрузчиками:**
    - Мод использует стандартный `DllMain` без привязки к версии ABI `vise_plugin_init`, поэтому один и тот же `impulse_vi.asi` работает и в **VODKA\mods\** (встроенный загрузчик `vodka.exe`), и в **VODKA\plugins\** (VISE plain ASI).
 
@@ -62,11 +62,12 @@ cargo build --release --workspace
 ```ini
 [general]
 enabled = true
-debug_log = true
+debug_log = false
 resistance_scale = 0.90
 vibration_scale = 1.00
 
 [triggers]
+gamepad_index = -1
 left_intensity = 1.00
 right_intensity = 1.00
 
@@ -80,7 +81,8 @@ rest_deadzone = 0.03
 
 ### Описание параметров
 - `enabled`: включить (`true`) или выключить (`false`) вибрацию курков без удаления `.asi`.
-- `debug_log`: записывать диагностику хуков, контроллера и смену эффектов в `impulse_vi.log`.
+- `debug_log`: записывать подробные переходы эффектов в `impulse_vi.log` (по умолчанию выключено, `false`).
+- `gamepad_index`: выбор геймпада в WGI (`-1` — автоматически активный GIP-контроллер, `0..=15` — конкретный индекс).
 - `left_intensity` / `right_intensity`: независимая сила левого (`LT`) и правого (`RT`) курков (`0.0..=1.5`).
 - `resistance_scale`: масштаб эффектов сопротивления DualSense (`Feedback`, `MultiFeedback`, `SlopeFeedback`, преднатяг `Weapon`, `0.0..=1.5`).
 - `vibration_scale`: масштаб ритмических эффектов вибрации (`Vibration`, `0.0..=1.5`).

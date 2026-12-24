@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::Gaming::Input::{Gamepad, GamepadVibration, RawGameController};
+use windows::Gaming::Input::{Gamepad, GamepadButtons, GamepadVibration, RawGameController};
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
@@ -19,38 +19,67 @@ pub fn request_shutdown() {
     hooks::wake_worker();
 }
 
-fn find_best_wgi_gamepad() -> Option<(Gamepad, String, u16, u16)> {
+fn inspect_wgi_entry(gp: &Gamepad, idx: u32) -> (String, u16, u16) {
+    match RawGameController::FromGameController(gp) {
+        Ok(raw) => (
+            raw.DisplayName()
+                .map(|s| s.to_string_lossy())
+                .unwrap_or_else(|_| format!("WGI Gamepad #{idx}")),
+            raw.HardwareVendorId().unwrap_or(0),
+            raw.HardwareProductId().unwrap_or(0),
+        ),
+        Err(_) => (format!("WGI Gamepad #{idx}"), 0, 0),
+    }
+}
+
+fn find_best_wgi_gamepad(preferred_index: i32) -> Option<(Gamepad, u32, String, u16, u16)> {
     let gamepads = Gamepad::Gamepads().ok()?;
     let count = gamepads.Size().ok()?;
-    let mut fallback: Option<(Gamepad, String, u16, u16)> = None;
+    if count == 0 {
+        return None;
+    }
 
+    if preferred_index >= 0 {
+        let idx = preferred_index as u32;
+        if idx < count {
+            if let Ok(gp) = gamepads.GetAt(idx) {
+                let (name, vid, pid) = inspect_wgi_entry(&gp, idx);
+                return Some((gp, idx, name, vid, pid));
+            }
+        }
+        return None;
+    }
+
+    let mut best: Option<(i32, Gamepad, u32, String, u16, u16)> = None;
     for i in 0..count {
         let Ok(gp) = gamepads.GetAt(i) else {
             continue;
         };
-        let (name, vid, pid) = match RawGameController::FromGameController(&gp) {
-            Ok(raw) => (
-                raw.DisplayName()
-                    .map(|s| s.to_string_lossy())
-                    .unwrap_or_else(|_| format!("WGI Gamepad #{i}")),
-                raw.HardwareVendorId().unwrap_or(0),
-                raw.HardwareProductId().unwrap_or(0),
-            ),
-            Err(_) => (format!("WGI Gamepad #{i}"), 0, 0),
-        };
-
-        // Prefer non-Xbox-360 devices (Xbox One / Series / GIP controllers support Impulse Triggers).
+        let (name, vid, pid) = inspect_wgi_entry(&gp, i);
         let lower = name.to_ascii_lowercase();
         let is_x360 = lower.contains("xbox 360") || lower.contains("360");
+        let is_active = gp
+            .GetCurrentReading()
+            .map(|r| r.Buttons != GamepadButtons::None || r.LeftTrigger > 0.02 || r.RightTrigger > 0.02)
+            .unwrap_or(false);
+
+        let mut score = 0i32;
         if !is_x360 {
-            return Some((gp, name, vid, pid));
+            score += 100;
         }
-        if fallback.is_none() {
-            fallback = Some((gp, name, vid, pid));
+        if is_active {
+            score += 20;
+        }
+        if vid == 0x045E {
+            score += 5;
+        }
+
+        if best.as_ref().map(|b| score > b.0).unwrap_or(true) {
+            best = Some((score, gp, i, name, vid, pid));
         }
     }
 
-    fallback
+    best.map(|(_, gp, i, name, vid, pid)| (gp, i, name, vid, pid))
 }
 
 fn stop_gamepad_triggers(gp: &Gamepad, preserve_body: bool) {
@@ -90,6 +119,7 @@ pub fn run_worker(base_dir: PathBuf) {
     if let Err(e) = hooks::install_xinput_iat_hook() {
         logger::warn(&format!("Could not hook XInputSetState IAT: {e}"));
     }
+    hooks::try_hook_sdl_rumble();
 
     logger::info("Scanning for game_scarlett_master.exe...");
 
@@ -123,6 +153,7 @@ pub fn run_worker(base_dir: PathBuf) {
                     logger::warn(&format!("Failed to install pad apply hook: {e}"));
                 }
                 hooks::try_hook_sdl_xinput_iat();
+                hooks::try_hook_sdl_rumble();
                 break;
             }
         }
@@ -130,7 +161,8 @@ pub fn run_worker(base_dir: PathBuf) {
         thread::sleep(Duration::from_millis(100));
     }
 
-    let mut active_gamepad: Option<(Gamepad, String, u16, u16)> = None;
+    let mut active_gamepad: Option<(Gamepad, u32, String, u16, u16)> = None;
+    let mut prev_gamepad_index = cfg.gamepad_index;
     let mut lt_rt = TriggerRuntime::default();
     let mut rt_rt = TriggerRuntime::default();
     let mut triggers_were_active = false;
@@ -146,17 +178,31 @@ pub fn run_worker(base_dir: PathBuf) {
         if now.duration_since(last_cfg_reload) >= Duration::from_secs(1) {
             cfg = config::load_or_create(&ini_path);
             logger::set_debug_enabled(cfg.debug_log);
+            if cfg.gamepad_index != prev_gamepad_index {
+                prev_gamepad_index = cfg.gamepad_index;
+                if let Some((ref gp, _, _, _, _)) = active_gamepad {
+                    stop_gamepad_triggers(gp, true);
+                }
+                active_gamepad = None;
+                triggers_were_active = false;
+                lt_rt.reset();
+                rt_rt.reset();
+                last_pad_scan = now - Duration::from_secs(10);
+            }
             last_cfg_reload = now;
         }
 
-        if active_gamepad.is_none() && now.duration_since(last_pad_scan) >= Duration::from_secs(1) {
-            last_pad_scan = now;
-            if let Some(found) = find_best_wgi_gamepad() {
-                logger::always(&format!(
-                    "WGI gamepad ready: \"{}\" (VID={:04X}, PID={:04X})",
-                    found.1, found.2, found.3
-                ));
-                active_gamepad = Some(found);
+        if now.duration_since(last_pad_scan) >= Duration::from_secs(1) {
+            hooks::try_hook_sdl_rumble();
+            if active_gamepad.is_none() {
+                last_pad_scan = now;
+                if let Some(found) = find_best_wgi_gamepad(cfg.gamepad_index) {
+                    logger::always(&format!(
+                        "WGI gamepad ready: \"{}\" [idx={}] (VID={:04X}, PID={:04X})",
+                        found.2, found.1, found.3, found.4
+                    ));
+                    active_gamepad = Some(found);
+                }
             }
         }
 
@@ -165,7 +211,7 @@ pub fn run_worker(base_dir: PathBuf) {
             && (effects.left != TriggerEffect::Off || effects.right != TriggerEffect::Off);
 
         let mut drop_active_pad = false;
-        if let Some((ref gp, ref name, _, _)) = active_gamepad {
+        if let Some((ref gp, _, ref name, _, _)) = active_gamepad {
             lt_rt.sync_epoch(effects.left_epoch);
             rt_rt.sync_epoch(effects.right_epoch);
             if has_effect {
@@ -233,7 +279,7 @@ pub fn run_worker(base_dir: PathBuf) {
         }
     }
 
-    if let Some((ref gp, _, _, _)) = active_gamepad {
+    if let Some((ref gp, _, _, _, _)) = active_gamepad {
         stop_gamepad_triggers(gp, false);
     }
     hooks::uninstall_all();

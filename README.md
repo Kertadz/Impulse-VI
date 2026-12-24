@@ -18,9 +18,9 @@ Based on inspection of VODKA `0.9.1` (`vodka.exe`, `vise_core.dll`, `ViceHook.dl
    - `vodka.exe` hooks the title's pad-apply function pointer slot at `game_base + 0x065F1CF0` (original RVA `0x00C16250`) to forward `L2` (`target = 2`) and `R2` (`target = 3`) DualSense effect objects (kinds `2..=9`: `Off`, `Feedback`, `Weapon`, `SectionFeedback`, `MultiFeedback`, `SlopeFeedback`, `Vibration`).
    - When only an Xbox controller is connected, `vodka.exe` keeps its PlayStation forwarder in standby. `impulse_vi.asi` chain-hooks `[game_base + 0x065F1CF0]` cleanly alongside `vodka.exe` to observe those exact effect parameters and translate their strength and rhythm (including trigger-zone evaluation, weapon break pulse, and vibration frequency in Hz) onto Xbox `LeftTrigger` and `RightTrigger` motors.
    - `impulse_vi.asi` does **not** invent synthetic rumble from trigger presses or vehicle RPM; when no game effect is active, trigger motors remain at `0.0`.
-2. **Body Rumble Preservation (`XInputSetState` IAT Hook):**
-   - `vodka.exe` drives Xbox grip motors through `xinput1_4.dll!XInputSetState` (it does not use `SDL_SendGamepadEffect` or `SDL_RumbleGamepadTriggers`).
-   - Because `Windows::Gaming::Input::Gamepad::SetVibration` writes all four motors (`LeftMotor`, `RightMotor`, `LeftTrigger`, `RightTrigger`) together, `impulse_vi.asi` intercepts `vodka.exe`'s `XInputSetState` IAT entry, tracks the latest body motor speeds, forwards the call unchanged, and includes the active body motor values in every `SetVibration` update so body rumble and trigger rumble never overwrite each other.
+2. **Body Rumble Preservation (`SDL_RumbleGamepad` + `XInputSetState` Hooks):**
+   - `vodka.exe` drives Xbox grip motors via `SDL3.dll!SDL_RumbleGamepad` (or `xinput1_4.dll!XInputSetState` fallback when `SDL3.dll` is disabled).
+   - Because `Windows::Gaming::Input::Gamepad::SetVibration` writes all four motors (`LeftMotor`, `RightMotor`, `LeftTrigger`, `RightTrigger`) together, `impulse_vi.asi` hooks both `SDL_RumbleGamepad` (including `duration_ms` expiry) and `XInputSetState` IAT, forwarding calls unchanged while preserving active body motor speeds inside every `SetVibration` update.
 3. **Standalone Loader Compatibility:**
    - Uses `DllMain` with zero external `.lib` dependencies or version-locked `vise_plugin_init` exports, so the same `impulse_vi.asi` loads cleanly in **VODKA\mods\** (native loader) or **VODKA\plugins\** (VISE plain ASI).
 
@@ -63,11 +63,12 @@ You can tune all options visually using the **[Interactive Trigger Configurator]
 ```ini
 [general]
 enabled = true
-debug_log = true
+debug_log = false
 resistance_scale = 0.90
 vibration_scale = 1.00
 
 [triggers]
+gamepad_index = -1
 left_intensity = 1.00
 right_intensity = 1.00
 
@@ -80,6 +81,8 @@ rest_deadzone = 0.03
 ```
 
 - `enabled`: set `false` to disable trigger vibration without removing the `.asi`.
+- `debug_log`: set `true` to write verbose effect transitions to `impulse_vi.log`.
+- `gamepad_index`: `-1` (Auto, prioritizes active non-Xbox-360 GIP pads) or `0..=15` to pin a specific controller index.
 - `left_intensity` / `right_intensity`: independent LT and RT multipliers (`0.0..=1.5`).
 - `resistance_scale`: intensity scaling for resistance-style DualSense effects (`Feedback`, `MultiFeedback`, `SlopeFeedback`, `Weapon` take-up, `0.0..=1.5`).
 - `vibration_scale`: intensity scaling for vibrating DualSense effects (`Vibration`, `0.0..=1.5`).

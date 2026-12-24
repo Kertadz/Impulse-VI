@@ -284,7 +284,15 @@
               <div class="param-title" data-i18n="lblDebug">Diagnostic Log <span class="param-key">debug_log</span></div>
               <div class="param-desc" data-i18n="descDebug">Write hook diagnostics and effect transitions to impulse_vi.log.</div>
             </div>
-            <input type="checkbox" id="debug_log" checked />
+            <input type="checkbox" id="debug_log" />
+          </div>
+          <div class="param" style="margin-top: 12px;">
+            <div class="param-head">
+              <span><span class="param-title" data-i18n="lblPadIdx">Gamepad Index</span> <span class="param-key">gamepad_index</span></span>
+              <span class="param-val" id="val_gamepad_index">Auto (-1)</span>
+            </div>
+            <input type="range" id="gamepad_index" min="-1" max="7" step="1" value="-1" />
+            <p class="param-desc" data-i18n="descPadIdx">-1 = auto-select active GIP pad; 0..7 = pin a specific WGI controller slot.</p>
           </div>
         </section>
 
@@ -422,6 +430,8 @@
         descEnabled: "Master switch for LT/RT trigger rumble without removing impulse_vi.asi.",
         lblDebug: 'Diagnostic Log <span class="param-key">debug_log</span>',
         descDebug: "Write hook diagnostics and effect transitions to impulse_vi.log.",
+        lblPadIdx: 'Gamepad Index <span class="param-key">gamepad_index</span>',
+        descPadIdx: "-1 = auto-select active GIP pad; 0..7 = pin a specific WGI controller slot.",
         secTriggers: "Triggers & Effect Scales",
         lblLeft: 'Left Trigger (LT) <span class="param-key">left_intensity</span>',
         descLeft: "Overall LT multiplier (aiming / brake). Above 1.0 amplifies light effects.",
@@ -469,6 +479,8 @@
         descEnabled: "Главный переключатель вибрации LT/RT без удаления impulse_vi.asi.",
         lblDebug: 'Диагностический лог <span class="param-key">debug_log</span>',
         descDebug: "Записывать статусы хуков и смену эффектов в impulse_vi.log.",
+        lblPadIdx: 'Индекс геймпада <span class="param-key">gamepad_index</span>',
+        descPadIdx: "-1 = автовыбор активного GIP-контроллера; 0..7 = закрепить конкретный индекс WGI.",
         secTriggers: "Курки и множители эффектов",
         lblLeft: 'Левый курок (LT) <span class="param-key">left_intensity</span>',
         descLeft: "Общий множитель LT (прицеливание / тормоз). Выше 1.0 усиливает слабые эффекты.",
@@ -507,28 +519,28 @@
 
     const PRESETS = {
       default: {
-        enabled: true, debug_log: true,
+        enabled: true, debug_log: false, gamepad_index: -1,
         left_intensity: 1.00, right_intensity: 1.00,
         resistance_scale: 0.90, vibration_scale: 1.00,
         erm_floor: 0.28, curve_exponent: 0.85,
         weapon_pulse_ms: 95, bite_pulse_ms: 55, rest_deadzone: 0.03
       },
       punchy: {
-        enabled: true, debug_log: true,
+        enabled: true, debug_log: false, gamepad_index: -1,
         left_intensity: 1.15, right_intensity: 1.20,
         resistance_scale: 1.10, vibration_scale: 1.15,
         erm_floor: 0.34, curve_exponent: 0.75,
         weapon_pulse_ms: 115, bite_pulse_ms: 65, rest_deadzone: 0.03
       },
       xbox: {
-        enabled: true, debug_log: true,
+        enabled: true, debug_log: false, gamepad_index: -1,
         left_intensity: 1.00, right_intensity: 1.00,
         resistance_scale: 0.80, vibration_scale: 1.00,
         erm_floor: 0.20, curve_exponent: 1.00,
         weapon_pulse_ms: 80, bite_pulse_ms: 45, rest_deadzone: 0.03
       },
       subtle: {
-        enabled: true, debug_log: false,
+        enabled: true, debug_log: false, gamepad_index: -1,
         left_intensity: 0.80, right_intensity: 0.85,
         resistance_scale: 0.65, vibration_scale: 0.80,
         erm_floor: 0.18, curve_exponent: 1.15,
@@ -537,7 +549,7 @@
     };
 
     const KEYS = [
-      "enabled", "debug_log",
+      "enabled", "debug_log", "gamepad_index",
       "left_intensity", "right_intensity",
       "resistance_scale", "vibration_scale",
       "erm_floor", "curve_exponent",
@@ -551,6 +563,7 @@
       return {
         enabled: document.getElementById("enabled").checked,
         debug_log: document.getElementById("debug_log").checked,
+        gamepad_index: parseInt(document.getElementById("gamepad_index").value, 10),
         left_intensity: parseFloat(document.getElementById("left_intensity").value),
         right_intensity: parseFloat(document.getElementById("right_intensity").value),
         resistance_scale: parseFloat(document.getElementById("resistance_scale").value),
@@ -586,6 +599,7 @@ resistance_scale = ${st.resistance_scale.toFixed(2)}
 vibration_scale = ${st.vibration_scale.toFixed(2)}
 
 [triggers]
+gamepad_index = ${st.gamepad_index}
 left_intensity = ${st.left_intensity.toFixed(2)}
 right_intensity = ${st.right_intensity.toFixed(2)}
 
@@ -609,7 +623,7 @@ rest_deadzone = ${st.rest_deadzone.toFixed(2)}
         const val = clean.slice(eq + 1).trim();
         if (key === "enabled" || key === "debug_log") {
           next[key] = ["1", "true", "yes", "on"].includes(val.toLowerCase());
-        } else if (key === "weapon_pulse_ms" || key === "bite_pulse_ms") {
+        } else if (key === "gamepad_index" || key === "weapon_pulse_ms" || key === "bite_pulse_ms") {
           const n = parseInt(val, 10);
           if (Number.isFinite(n)) next[key] = n;
         } else if (key in next) {
@@ -680,6 +694,8 @@ rest_deadzone = ${st.rest_deadzone.toFixed(2)}
 
     function refreshAll() {
       const st = getState();
+      document.getElementById("val_gamepad_index").textContent =
+        st.gamepad_index < 0 ? "Auto (-1)" : "#" + st.gamepad_index;
       document.getElementById("val_left_intensity").textContent = st.left_intensity.toFixed(2);
       document.getElementById("val_right_intensity").textContent = st.right_intensity.toFixed(2);
       document.getElementById("val_resistance_scale").textContent = st.resistance_scale.toFixed(2);

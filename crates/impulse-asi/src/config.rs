@@ -5,6 +5,7 @@ use std::path::Path;
 pub struct Config {
     pub enabled: bool,
     pub debug_log: bool,
+    pub gamepad_index: i32,
     pub left_intensity: f64,
     pub right_intensity: f64,
     pub resistance_scale: f64,
@@ -20,7 +21,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: true,
-            debug_log: true,
+            debug_log: false,
+            gamepad_index: -1,
             left_intensity: 1.0,
             right_intensity: 1.0,
             resistance_scale: 0.90,
@@ -42,8 +44,8 @@ pub const DEFAULT_INI: &str = "\
 # Master switch to enable or disable LT/RT Impulse Trigger output
 enabled = true
 
-# Write diagnostic details (hook status, detected controllers, effect transitions) to impulse_vi.log
-debug_log = true
+# Write verbose effect transitions to impulse_vi.log (useful for diagnostics)
+debug_log = false
 
 # Scale for resistance-based DualSense effects (Feedback / Slope / Weapon), 0.0..=1.5
 resistance_scale = 0.90
@@ -52,6 +54,9 @@ resistance_scale = 0.90
 vibration_scale = 1.00
 
 [triggers]
+# Controller selection in Windows.Gaming.Input (-1 = Auto, 0..=15 = specific controller index)
+gamepad_index = -1
+
 # Independent intensity multipliers for Left Trigger (LT) and Right Trigger (RT), 0.0..=1.5
 left_intensity = 1.00
 right_intensity = 1.00
@@ -95,6 +100,11 @@ fn parse_u32_clamped(val: &str, min: u32, max: u32) -> Option<u32> {
     Some(parsed.clamp(min, max))
 }
 
+fn parse_i32_clamped(val: &str, min: i32, max: i32) -> Option<i32> {
+    let parsed: i32 = val.trim().parse().ok()?;
+    Some(parsed.clamp(min, max))
+}
+
 pub fn parse_ini(text: &str) -> Config {
     let mut cfg = Config::default();
     let mut section = String::new();
@@ -123,6 +133,11 @@ pub fn parse_ini(text: &str) -> Config {
             ("general", "debug_log") | ("", "debug_log") => {
                 if let Some(b) = parse_bool(val) {
                     cfg.debug_log = b;
+                }
+            }
+            ("triggers", "gamepad_index") | ("general", "gamepad_index") | ("", "gamepad_index") => {
+                if let Some(idx) = parse_i32_clamped(val, -1, 15) {
+                    cfg.gamepad_index = idx;
                 }
             }
             ("general", "resistance_scale") | ("", "resistance_scale") => {
@@ -209,10 +224,11 @@ mod tests {
         let ini = "
         [general]
         enabled = false
-        debug_log = 0
+        debug_log = 1
         resistance_scale = 0.8
         vibration_scale = 0.5
         [triggers]
+        gamepad_index = 2
         left_intensity = 1.25
         right_intensity = 0.3
         [tuning]
@@ -224,7 +240,8 @@ mod tests {
         ";
         let cfg = parse_ini(ini);
         assert!(!cfg.enabled);
-        assert!(!cfg.debug_log);
+        assert!(cfg.debug_log);
+        assert_eq!(cfg.gamepad_index, 2);
         assert!((cfg.resistance_scale - 0.8).abs() < 1e-9);
         assert!((cfg.vibration_scale - 0.5).abs() < 1e-9);
         assert!((cfg.left_intensity - 1.25).abs() < 1e-9);
@@ -240,6 +257,7 @@ mod tests {
     fn clamps_out_of_range_values() {
         let ini = "
         [triggers]
+        gamepad_index = -99
         left_intensity = -5.0
         right_intensity = 9.0
         [tuning]
@@ -250,6 +268,7 @@ mod tests {
         rest_deadzone = 0.9
         ";
         let cfg = parse_ini(ini);
+        assert_eq!(cfg.gamepad_index, -1);
         assert_eq!(cfg.left_intensity, 0.0);
         assert_eq!(cfg.right_intensity, 1.5);
         assert_eq!(cfg.erm_floor, 0.60);

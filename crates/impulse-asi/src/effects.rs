@@ -39,24 +39,40 @@ impl Default for TriggerEffect {
 
 /// Decodes a raw DualSense effect kind (`2..=9`) and 11 parameter bytes (`+0x10..+0x1A`)
 /// matching the jump table verified in VODKA (`0x1402D60F3..0x1402D70AE`).
+/// Zero-strength or zero-amplitude effects normalize directly to `TriggerEffect::Off`.
 pub fn decode_effect(kind: u32, params: &[u8; 11]) -> Option<TriggerEffect> {
     match kind {
         2 => Some(TriggerEffect::Off),
-        3 => Some(TriggerEffect::Feedback {
-            start_pos: params[0],
-            strength: params[1],
-        }),
-        4 => Some(TriggerEffect::Weapon {
-            start_pos: params[0],
-            end_pos: params[1],
-            strength: params[2],
-        }),
+        3 => {
+            if params[1] == 0 {
+                Some(TriggerEffect::Off)
+            } else {
+                Some(TriggerEffect::Feedback {
+                    start_pos: params[0],
+                    strength: params[1],
+                })
+            }
+        }
+        4 => {
+            if params[2] == 0 {
+                Some(TriggerEffect::Off)
+            } else {
+                Some(TriggerEffect::Weapon {
+                    start_pos: params[0],
+                    end_pos: params[1],
+                    strength: params[2],
+                })
+            }
+        }
         5 => {
             // Verified at `0x1402D638B..0x1402D659F` & `0x1402D709E`:
             // `params[0]` = start_pos (0..=9), `params[1]` = amplitude, `params[2]` = frequency_hz -> HID mode 0x26.
             let start = (params[0] as usize).min(9);
             let amp = params[1];
             let frequency_hz = params[2];
+            if amp == 0 || frequency_hz == 0 {
+                return Some(TriggerEffect::Off);
+            }
             let mut amplitudes = [0u8; 10];
             for slot in &mut amplitudes[start..] {
                 *slot = amp;
@@ -68,18 +84,31 @@ pub fn decode_effect(kind: u32, params: &[u8; 11]) -> Option<TriggerEffect> {
         }
         6 => None, // No-op in VODKA jump table (`0x1402D5E5D`)
         7 => {
-            let mut zones = [0u8; 10];
-            zones.copy_from_slice(&params[0..10]);
-            Some(TriggerEffect::MultiFeedback { zones })
+            if params[0..10].iter().all(|&z| z == 0) {
+                Some(TriggerEffect::Off)
+            } else {
+                let mut zones = [0u8; 10];
+                zones.copy_from_slice(&params[0..10]);
+                Some(TriggerEffect::MultiFeedback { zones })
+            }
         }
-        8 => Some(TriggerEffect::SlopeFeedback {
-            start_pos: params[0],
-            end_pos: params[1],
-            start_strength: params[2],
-            end_strength: params[3],
-        }),
+        8 => {
+            if params[2] == 0 && params[3] == 0 {
+                Some(TriggerEffect::Off)
+            } else {
+                Some(TriggerEffect::SlopeFeedback {
+                    start_pos: params[0],
+                    end_pos: params[1],
+                    start_strength: params[2],
+                    end_strength: params[3],
+                })
+            }
+        }
         9 => {
             let frequency_hz = params[0];
+            if frequency_hz == 0 || params[1..11].iter().all(|&a| a == 0) {
+                return Some(TriggerEffect::Off);
+            }
             let mut amplitudes = [0u8; 10];
             amplitudes.copy_from_slice(&params[1..11]);
             Some(TriggerEffect::Vibration {
@@ -476,6 +505,17 @@ mod tests {
         rt.sync_epoch(3);
         let snap2 = rt.evaluate(eff, 1.0, 0.016, 1.0, &cfg);
         assert!(snap2 > 0.5);
+    }
+
+    #[test]
+    fn zero_strength_effects_normalize_to_off() {
+        let zeros = [0u8; 11];
+        assert_eq!(decode_effect(3, &zeros), Some(TriggerEffect::Off));
+        assert_eq!(decode_effect(4, &zeros), Some(TriggerEffect::Off));
+        assert_eq!(decode_effect(5, &[0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(TriggerEffect::Off));
+        assert_eq!(decode_effect(7, &zeros), Some(TriggerEffect::Off));
+        assert_eq!(decode_effect(8, &[2, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(TriggerEffect::Off));
+        assert_eq!(decode_effect(9, &[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(TriggerEffect::Off));
     }
 
     #[test]
