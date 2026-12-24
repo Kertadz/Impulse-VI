@@ -95,6 +95,7 @@ static SDL_RUMBLE_TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
 static SDL_RUMBLE_PATCH_LEN: AtomicUsize = AtomicUsize::new(0);
 static SDL_RUMBLE_ORIG_BYTES: Mutex<[u8; 32]> = Mutex::new([0u8; 32]);
 static SDL_RUMBLE_HOOKED: AtomicBool = AtomicBool::new(false);
+static SDL_RUMBLE_ATTEMPTED: AtomicBool = AtomicBool::new(false);
 
 static PAD_CALL_COUNT: AtomicU32 = AtomicU32::new(0);
 static LOGGED_TRANSITIONS: AtomicU32 = AtomicU32::new(0);
@@ -682,9 +683,26 @@ fn decode_prologue_insn_len(bytes: &[u8]) -> Option<usize> {
             let end = modrm_len(i)?;
             (end + 4 <= bytes.len()).then_some(end + 4)
         }
-        // Multi-byte `nop` (`0F 1F /0`)
-        0x0F if bytes.get(i) == Some(&0x1F) => modrm_len(i + 1),
+        // Multi-byte `nop` (`0F 1F /0`) and `movzx` (`0F B6 /r`, `0F B7 /r`)
+        0x0F if matches!(bytes.get(i), Some(0x1F | 0xB6 | 0xB7)) => modrm_len(i + 1),
         _ => None,
+    }
+}
+
+/// Parses an x64 indirect/direct jump stub (`FF 25 disp32`, `48 FF 25 disp32`, or `E9 rel32`).
+/// Returns `(instruction_len, displacement, is_indirect_deref)`.
+fn parse_jmp_stub(head: &[u8; 7]) -> Option<(usize, isize, bool)> {
+    if head[0] == 0xFF && head[1] == 0x25 {
+        let disp = i32::from_le_bytes([head[2], head[3], head[4], head[5]]) as isize;
+        Some((6, disp, true))
+    } else if head[0] == 0x48 && head[1] == 0xFF && head[2] == 0x25 {
+        let disp = i32::from_le_bytes([head[3], head[4], head[5], head[6]]) as isize;
+        Some((7, disp, true))
+    } else if head[0] == 0xE9 {
+        let disp = i32::from_le_bytes([head[1], head[2], head[3], head[4]]) as isize;
+        Some((5, disp, false))
+    } else {
+        None
     }
 }
 
@@ -703,33 +721,28 @@ fn calc_trampoline_len(bytes: &[u8]) -> Option<usize> {
 
 unsafe fn resolve_jmp_target(mut addr: usize) -> usize {
     for _ in 0..4 {
-        let Some(head) = safe_read::<[u8; 6]>(addr) else {
+        let Some(head) = safe_read::<[u8; 7]>(addr) else {
             break;
         };
-        if head[0] == 0xFF && head[1] == 0x25 {
-            let disp = i32::from_le_bytes([head[2], head[3], head[4], head[5]]) as isize;
-            let ptr_addr = (addr as isize + 6 + disp) as usize;
-            if let Some(next) = safe_read::<usize>(ptr_addr) {
-                if next >= 0x1_0000 {
-                    addr = next;
-                    continue;
-                }
-            }
-        } else if head[0] == 0xE9 {
-            let disp = i32::from_le_bytes([head[1], head[2], head[3], head[4]]) as isize;
-            let next = (addr as isize + 5 + disp) as usize;
-            if next >= 0x1_0000 {
-                addr = next;
-                continue;
-            }
+        let Some((insn_len, disp, indirect)) = parse_jmp_stub(&head) else {
+            break;
+        };
+        let target_or_ptr = (addr as isize + insn_len as isize + disp) as usize;
+        let next = if indirect {
+            safe_read::<usize>(target_or_ptr).unwrap_or(0)
+        } else {
+            target_or_ptr
+        };
+        if next < 0x1_0000 {
+            break;
         }
-        break;
+        addr = next;
     }
     addr
 }
 
 pub fn try_hook_sdl_rumble() {
-    if SDL_RUMBLE_HOOKED.load(Ordering::Acquire) {
+    if SDL_RUMBLE_HOOKED.load(Ordering::Acquire) || SDL_RUMBLE_ATTEMPTED.load(Ordering::Acquire) {
         return;
     }
     unsafe {
@@ -737,8 +750,10 @@ pub fn try_hook_sdl_rumble() {
             return;
         };
         let Some(proc) = GetProcAddress(sdl, windows::core::s!("SDL_RumbleGamepad")) else {
+            SDL_RUMBLE_ATTEMPTED.store(true, Ordering::Release);
             return;
         };
+        SDL_RUMBLE_ATTEMPTED.store(true, Ordering::Release);
         let target = resolve_jmp_target(proc as usize);
         let Some(buf) = safe_read::<[u8; 32]>(target) else {
             return;
@@ -969,5 +984,9 @@ mod tests {
             0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x05, 0x10, 0x20, 0x00, 0x00,
         ];
         assert_eq!(calc_trampoline_len(&rip_rel), None);
+
+        // SDL3 export `rex.w jmp qword ptr [rip + 0x22D7D9]`
+        let rex_jmp = [0x48, 0xFF, 0x25, 0xD9, 0xD7, 0x22, 0x00];
+        assert_eq!(parse_jmp_stub(&rex_jmp), Some((7, 0x22_D7D9, true)));
     }
 }

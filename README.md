@@ -6,7 +6,7 @@ Xbox Impulse Trigger (`LT` / `RT`) mod for **GTA VI / VODKA** on Windows x64, wr
 
 Impulse VI preserves the game's existing Xbox grip/body rumble (`XInputSetState`) while translating the title's native DualSense adaptive trigger effects (`L2` / `R2`) into independent `LeftTrigger` and `RightTrigger` vibration via `Windows.Gaming.Input`.
 
-> **Current status (`v0.1.0-alpha.1`):**
+> **Current status (`v1.0.0`):**
 > - **Trigger hardware test (`impulse-vi-trigger-test.exe`):** Built, unit-tested, and hardware-verified on a **GameSir G7 Pro** (`250 Hz` GIP mode, `VID=3537, PID=1004`).
 > - **`.asi` mod (`impulse_vi.asi`):** Built, unit-tested, and live-verified in **GTA VI / VODKA `0.9.1`** (`game_scarlett_master.exe` build `1.0.2.1`) on **GameSir G7 Pro** (`250 Hz` GIP mode): `XInputSetState` IAT hook, `PadEffect` slot chain-hook, and WGI `LeftTrigger`/`RightTrigger` rumble active in-game.
 

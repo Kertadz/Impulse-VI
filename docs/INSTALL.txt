@@ -1,5 +1,5 @@
-Impulse VI v0.1.0-alpha.1 - Installation & Quick Guide
-======================================================
+Impulse VI v1.0.0 - Installation & Quick Guide
+============================================
 
 1. Make sure your Xbox controller is running in GIP / Xbox One mode:
    - Official Xbox One / Series controllers work out of the box over USB or Xbox Wireless Adapter.
