@@ -8,7 +8,10 @@ pub const TARGET_R2: u32 = 3;
 pub enum TriggerEffect {
     Off,
     /// Kind 3: constant resistance from `start_pos` (`0..=9`) with `strength` (`0..=8`).
-    Feedback { start_pos: u8, strength: u8 },
+    Feedback {
+        start_pos: u8,
+        strength: u8,
+    },
     /// Kind 4: weapon trigger break between `start_pos` (`2..=7`) and `end_pos` (`<= 8`) with `strength` (`0..=8`).
     Weapon {
         start_pos: u8,
@@ -16,7 +19,9 @@ pub enum TriggerEffect {
         strength: u8,
     },
     /// Kind 7: 10-zone feedback strengths (`0..=8`).
-    MultiFeedback { zones: [u8; 10] },
+    MultiFeedback {
+        zones: [u8; 10],
+    },
     /// Kind 8: linear slope from `start_strength` to `end_strength` over `start_pos..=end_pos`.
     SlopeFeedback {
         start_pos: u8,
@@ -127,6 +132,7 @@ pub struct TriggerRuntime {
     last_epoch: u64,
     prev_pull: f64,
     prev_resist_level: f64,
+    hold_level: f64,
     bite_pulse_remaining_s: f64,
     bite_peak: f64,
     weapon_broken: bool,
@@ -136,13 +142,10 @@ pub struct TriggerRuntime {
 
 impl TriggerRuntime {
     pub fn reset(&mut self) {
-        self.prev_pull = 0.0;
-        self.prev_resist_level = 0.0;
-        self.bite_pulse_remaining_s = 0.0;
-        self.bite_peak = 0.0;
-        self.weapon_broken = false;
-        self.weapon_pulse_remaining_s = 0.0;
-        self.vib_phase = 0.0;
+        *self = Self {
+            last_epoch: self.last_epoch,
+            ..Self::default()
+        };
     }
 
     /// Synchronizes per-trigger effect transition epoch so rapid `Off -> Weapon`
@@ -150,8 +153,12 @@ impl TriggerRuntime {
     /// the worker thread wakes after the second transition.
     pub fn sync_epoch(&mut self, epoch: u64) {
         if self.last_epoch != epoch {
+            // A parameter change while holding the wall is not another shot.
+            // A skipped transition can contain an Off -> Weapon cycle.
+            if epoch.wrapping_sub(self.last_epoch) > 1 {
+                self.reset();
+            }
             self.last_epoch = epoch;
-            self.weapon_broken = false;
         }
     }
 
@@ -171,10 +178,15 @@ impl TriggerRuntime {
         }
 
         let pull = trigger_pull.clamp(0.0, 1.0);
-        let pull_speed = ((pull - self.prev_pull).abs() / dt_s.max(0.001)).clamp(0.0, 8.0);
+        let dt_s = dt_s.clamp(0.0, 1.0);
+        let pull_speed = ((pull - self.prev_pull) / dt_s.max(0.001)).clamp(0.0, 8.0);
         self.prev_pull = pull;
 
-        let zone = ((pull * 9.0).round() as usize).min(9);
+        let position = pull * 9.0;
+        let zone = (position.round() as usize).min(9);
+        if !matches!(effect, TriggerEffect::Vibration { .. }) {
+            self.vib_phase = 0.0;
+        }
 
         let raw = match effect {
             TriggerEffect::Off => {
@@ -224,7 +236,7 @@ impl TriggerRuntime {
                 let level = if zone < start {
                     0.0
                 } else {
-                    let t = ((zone - start) as f64 / (end - start) as f64).clamp(0.0, 1.0);
+                    let t = ((position - start as f64) / (end - start) as f64).clamp(0.0, 1.0);
                     let s0 = strength_to_curved(start_strength, cfg);
                     let s1 = strength_to_curved(end_strength, cfg);
                     s0 + (s1 - s0) * t
@@ -246,35 +258,28 @@ impl TriggerRuntime {
                     let end = (end_pos as usize).clamp(start + 1, 8);
                     let curved = strength_to_curved(strength, cfg);
                     let total_s = (f64::from(cfg.weapon_pulse_ms) / 1000.0).clamp(0.025, 0.200);
-                    let tail_s = total_s * 0.37;
-
-                    if zone < end {
+                    let peak = (0.42 + 0.58 * curved).min(1.0);
+                    let wall = end as f64 - 0.5;
+                    // A small release margin prevents repeated kicks from sensor noise.
+                    if position < wall - 0.18 {
                         self.weapon_broken = false;
                     }
-
                     if zone < start {
                         self.weapon_pulse_remaining_s = 0.0;
                         0.0
                     } else if zone >= end && !self.weapon_broken {
-                        // Punchy sear break kick sized for ERM spin-up inertia.
                         self.weapon_broken = true;
                         self.weapon_pulse_remaining_s = total_s;
-                        (0.42 + 0.58 * curved).min(1.0)
+                        peak
                     } else if self.weapon_pulse_remaining_s > 0.0 {
                         self.weapon_pulse_remaining_s =
                             (self.weapon_pulse_remaining_s - dt_s).max(0.0);
-                        let peak = (0.42 + 0.58 * curved).min(1.0);
-                        if self.weapon_pulse_remaining_s > tail_s {
-                            peak
-                        } else if self.weapon_pulse_remaining_s > 0.0 {
-                            peak * 0.48
-                        } else {
-                            0.0
-                        }
-                    } else if zone < end {
-                        // Progressive take-up tension above the ERM deadzone up to the break wall.
-                        let travel = ((zone - start) as f64 / (end - start) as f64).clamp(0.0, 1.0);
-                        curved * cfg.resistance_scale * (0.42 + 0.45 * travel)
+                        // A short spin-up plateau followed by a continuous decay.
+                        peak * smoothstep(self.weapon_pulse_remaining_s / (0.80 * total_s))
+                    } else if zone < end && !self.weapon_broken {
+                        let start_edge = start as f64 - 0.5;
+                        let travel = (position - start_edge) / (wall - start_edge);
+                        curved * cfg.resistance_scale * (0.32 + 0.42 * smoothstep(travel))
                     } else {
                         0.0
                     }
@@ -292,18 +297,14 @@ impl TriggerRuntime {
                 } else {
                     let amp = amplitudes[zone];
                     if amp == 0 {
+                        self.vib_phase = 0.0;
                         0.0
                     } else {
                         let eff_hz = map_erm_frequency(frequency_hz);
-                        self.vib_phase = (self.vib_phase + dt_s * eff_hz) % 1.0;
-                        // Hard zero trough lets the ERM motor stop between hits so cadence stays distinct.
-                        let pulse = if self.vib_phase < 0.48 {
-                            1.0
-                        } else if self.vib_phase < 0.54 {
-                            0.25
-                        } else {
-                            0.0
-                        };
+                        let phase = self.vib_phase;
+                        self.vib_phase = (phase + dt_s * eff_hz).fract();
+                        // Round off each hit and keep a silent interval between hits.
+                        let pulse = smoothstep((0.62 - phase) / 0.42);
                         strength_to_curved(amp, cfg) * pulse * cfg.vibration_scale
                     }
                 }
@@ -315,6 +316,7 @@ impl TriggerRuntime {
 
     fn clear_resistance(&mut self) {
         self.prev_resist_level = 0.0;
+        self.hold_level = 0.0;
         self.bite_pulse_remaining_s = 0.0;
         self.bite_peak = 0.0;
     }
@@ -327,35 +329,38 @@ impl TriggerRuntime {
         dt_s: f64,
         cfg: &Config,
     ) -> f64 {
-        let rest = cfg.rest_deadzone.clamp(0.0, 0.20);
-        let bite_s = (f64::from(cfg.bite_pulse_ms) / 1000.0).clamp(0.015, 0.150);
-
-        // Trigger a crisp tactile bite whenever stepping into a meaningfully firmer zone/wall
-        // while touching the trigger (or when the game sets a strong wall above preload).
-        if level > self.prev_resist_level + 0.04 && (pull >= rest || level > 0.45) {
-            let delta = (level - self.prev_resist_level).clamp(0.05, 1.0);
-            self.bite_pulse_remaining_s = bite_s;
-            self.bite_peak = (level * 1.25 + delta * 0.40).min(1.0);
+        if cfg.resistance_scale <= 0.0 || pull <= cfg.rest_deadzone || level <= 0.0 {
+            self.clear_resistance();
+            return 0.0;
         }
+
+        let bite_s = f64::from(cfg.bite_pulse_ms.clamp(15, 150)) / 1000.0;
+        let delta = level - self.prev_resist_level;
         self.prev_resist_level = level;
-
-        let mut bite = 0.0;
-        if self.bite_pulse_remaining_s > 0.0 {
+        if delta > 0.04 && pull_speed > 0.0 {
+            self.bite_pulse_remaining_s = bite_s;
+            self.bite_peak = (level + 0.40 * delta).min(1.0);
+        } else {
             self.bite_pulse_remaining_s = (self.bite_pulse_remaining_s - dt_s).max(0.0);
-            bite = self.bite_peak * (0.55 + 0.45 * cfg.resistance_scale.min(1.2));
         }
 
-        // Suppress faint 1/8 preload only when completely untouched (`pull < rest`),
-        // otherwise keep active resistance cleanly above the ERM spin threshold.
-        let steady = if level <= 0.0 || (pull < rest && level <= 0.45) {
-            0.0
+        // Smooth the ten discrete resistance zones. Release a little faster than attack.
+        let motion = (pull_speed * 0.04).min(0.16);
+        let target = level * (0.80 + motion);
+        let tau = if target > self.hold_level {
+            0.022
         } else {
-            let motion_boost = (pull_speed * 0.14).clamp(0.0, 0.30);
-            level * cfg.resistance_scale * (0.92 + motion_boost)
+            0.014
         };
-
-        steady.max(bite).min(1.0)
+        self.hold_level += (target - self.hold_level) * (1.0 - (-dt_s / tau).exp());
+        let accent = self.bite_peak * smoothstep(self.bite_pulse_remaining_s / bite_s);
+        (self.hold_level.max(accent) * cfg.resistance_scale).min(1.0)
     }
+}
+
+fn smoothstep(x: f64) -> f64 {
+    let t = x.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Perceptual curve with configurable ERM spin-up floor (`erm_floor`) and exponent (`curve_exponent`):
@@ -404,12 +409,30 @@ mod tests {
     }
 
     #[test]
+    fn zero_resistance_cancels_bite_without_muting_other_effects() {
+        let mut cfg = Config::default();
+        let mut rt = TriggerRuntime::default();
+        let wall = TriggerEffect::Feedback {
+            start_pos: 0,
+            strength: 8,
+        };
+        assert!(rt.evaluate(wall, 0.5, 0.004, 1.0, &cfg) > 0.0);
+        cfg.resistance_scale = 0.0;
+        assert_eq!(rt.evaluate(wall, 0.5, 0.004, 1.0, &cfg), 0.0);
+        let vib = TriggerEffect::Vibration {
+            frequency_hz: 20,
+            amplitudes: [8; 10],
+        };
+        assert!(rt.evaluate(vib, 0.5, 0.004, 1.0, &cfg) > 0.0);
+        assert_eq!(rt.evaluate(wall, 0.5, 0.004, 1.0, &cfg), 0.0);
+    }
+
+    #[test]
     fn idle_baseline_multifeedback_is_silent_at_rest() {
         let cfg = Config::default();
         let mut rt = TriggerRuntime::default();
         let eff = TriggerEffect::MultiFeedback { zones: [1; 10] };
-        // First transition fires a short entry pulse; once settled at rest (pull=0), output stays zero.
-        let _ = rt.evaluate(eff, 0.0, 0.004, 1.0, &cfg);
+        assert_eq!(rt.evaluate(eff, 0.0, 0.004, 1.0, &cfg), 0.0);
         for _ in 0..12 {
             let _ = rt.evaluate(eff, 0.0, 0.004, 1.0, &cfg);
         }
@@ -470,7 +493,7 @@ mod tests {
                 break;
             }
         }
-        assert!(high > 0.8);
+        assert_eq!(high, cfg.vibration_scale);
         assert!(saw_zero);
     }
 
@@ -508,14 +531,94 @@ mod tests {
     }
 
     #[test]
+    fn resistance_is_quiet_at_rest_and_cancels_immediately_on_release() {
+        let cfg = Config::default();
+        let mut rt = TriggerRuntime::default();
+        let wall = TriggerEffect::MultiFeedback { zones: [8; 10] };
+        assert_eq!(rt.evaluate(wall, 0.0, 0.004, 1.0, &cfg), 0.0);
+        assert!(rt.evaluate(wall, 0.4, 0.004, 1.0, &cfg) > 0.0);
+        assert_eq!(rt.evaluate(wall, 0.01, 0.004, 1.0, &cfg), 0.0);
+    }
+
+    #[test]
+    fn weapon_has_a_smooth_tail_and_rejects_threshold_jitter() {
+        let cfg = Config::default();
+        let mut rt = TriggerRuntime::default();
+        let shot = TriggerEffect::Weapon {
+            start_pos: 2,
+            end_pos: 5,
+            strength: 8,
+        };
+        let mut prev = rt.evaluate(shot, 0.51, 0.004, 1.0, &cfg);
+        let mut tail_steps = 0;
+        for i in 0..30 {
+            let pull = if i % 2 == 0 { 0.495 } else { 0.505 };
+            let value = rt.evaluate(shot, pull, 0.004, 1.0, &cfg);
+            assert!(value <= prev);
+            if value < prev {
+                tail_steps += 1;
+            }
+            prev = value;
+        }
+        assert!(tail_steps > 8);
+        assert_eq!(prev, 0.0);
+    }
+
+    #[test]
+    fn weapon_strength_update_does_not_fire_a_second_kick() {
+        let cfg = Config::default();
+        let mut rt = TriggerRuntime::default();
+        let weapon = |strength| TriggerEffect::Weapon {
+            start_pos: 2,
+            end_pos: 6,
+            strength,
+        };
+        rt.sync_epoch(1);
+        assert!(rt.evaluate(weapon(8), 1.0, 0.004, 1.0, &cfg) > 0.0);
+        rt.sync_epoch(2);
+        assert_eq!(rt.evaluate(weapon(6), 1.0, 0.22, 1.0, &cfg), 0.0);
+    }
+
+    #[test]
+    fn held_resistance_is_stable_across_polling_rates() {
+        let cfg = Config::default();
+        let mut values = Vec::new();
+        for hz in [125, 250, 500] {
+            let mut rt = TriggerRuntime::default();
+            let effect = TriggerEffect::Feedback {
+                start_pos: 0,
+                strength: 6,
+            };
+            for _ in 0..hz {
+                let v = rt.evaluate(effect, 0.7, 1.0 / f64::from(hz), 1.0, &cfg);
+                assert!((0.0..=1.0).contains(&v));
+            }
+            values.push(rt.evaluate(effect, 0.7, 0.004, 1.0, &cfg));
+        }
+        assert!(values[0] > 0.0);
+        assert!(values
+            .windows(2)
+            .all(|pair| (pair[0] - pair[1]).abs() < 1e-6));
+    }
+
+    #[test]
     fn zero_strength_effects_normalize_to_off() {
         let zeros = [0u8; 11];
         assert_eq!(decode_effect(3, &zeros), Some(TriggerEffect::Off));
         assert_eq!(decode_effect(4, &zeros), Some(TriggerEffect::Off));
-        assert_eq!(decode_effect(5, &[0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(TriggerEffect::Off));
+        assert_eq!(
+            decode_effect(5, &[0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            Some(TriggerEffect::Off)
+        );
         assert_eq!(decode_effect(7, &zeros), Some(TriggerEffect::Off));
-        assert_eq!(decode_effect(8, &[2, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(TriggerEffect::Off));
-        assert_eq!(decode_effect(9, &[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(TriggerEffect::Off));
+        assert_eq!(
+            decode_effect(8, &[2, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            Some(TriggerEffect::Off)
+        );
+        assert_eq!(
+            decode_effect(9, &[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            Some(TriggerEffect::Off)
+        );
     }
 
     #[test]

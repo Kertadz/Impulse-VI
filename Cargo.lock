@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "impulse-vi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "impulse-vi-trigger-test"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows",
 ]

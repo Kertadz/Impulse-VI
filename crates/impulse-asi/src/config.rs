@@ -1,10 +1,10 @@
-use std::fs;
-use std::path::Path;
+use crate::storage::ModsDir;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub enabled: bool,
     pub debug_log: bool,
+    pub sdl_wgi: bool,
     pub gamepad_index: i32,
     pub left_intensity: f64,
     pub right_intensity: f64,
@@ -22,16 +22,17 @@ impl Default for Config {
         Self {
             enabled: true,
             debug_log: false,
+            sdl_wgi: true,
             gamepad_index: -1,
-            left_intensity: 1.0,
-            right_intensity: 1.0,
-            resistance_scale: 0.90,
-            vibration_scale: 1.0,
-            erm_floor: 0.28,
-            curve_exponent: 0.85,
-            weapon_pulse_ms: 95,
-            bite_pulse_ms: 55,
-            rest_deadzone: 0.03,
+            left_intensity: 0.75,
+            right_intensity: 0.85,
+            resistance_scale: 0.75,
+            vibration_scale: 0.80,
+            erm_floor: 0.22,
+            curve_exponent: 1.10,
+            weapon_pulse_ms: 80,
+            bite_pulse_ms: 40,
+            rest_deadzone: 0.04,
         }
     }
 }
@@ -47,35 +48,38 @@ enabled = true
 # Write verbose effect transitions to impulse_vi.log (useful for diagnostics)
 debug_log = false
 
+# Prefer Windows.Gaming.Input for SDL3 trigger motors. Restart the game after changing.
+sdl_wgi = true
+
 # Scale for resistance-based DualSense effects (Feedback / Slope / Weapon), 0.0..=1.5
-resistance_scale = 0.90
+resistance_scale = 0.75
 
 # Scale for vibrating DualSense effects (Vibration), 0.0..=1.5
-vibration_scale = 1.00
+vibration_scale = 0.80
 
 [triggers]
-# Controller selection in Windows.Gaming.Input (-1 = Auto, 0..=15 = specific controller index)
+# SDL3 gamepad list index (-1 = automatic, 0..=15 = specific slot)
 gamepad_index = -1
 
 # Independent intensity multipliers for Left Trigger (LT) and Right Trigger (RT), 0.0..=1.5
-left_intensity = 1.00
-right_intensity = 1.00
+left_intensity = 0.75
+right_intensity = 0.85
 
 [tuning]
 # Minimum ERM motor drive floor (0.00..=0.60) so low DualSense strengths (1..2) still spin trigger motors
-erm_floor = 0.28
+erm_floor = 0.22
 
 # Response curve exponent (0.40..=2.00). Lower values boost light effects; higher values emphasize heavy walls
-curve_exponent = 0.85
+curve_exponent = 1.10
 
-# Total duration in milliseconds of the crisp Weapon break kick (25..=200)
-weapon_pulse_ms = 95
+# Shot pulse duration including the smooth decay (25..=200 ms)
+weapon_pulse_ms = 80
 
 # Duration in milliseconds of the tactile bite when stepping into firmer resistance zones (15..=150)
-bite_pulse_ms = 55
+bite_pulse_ms = 40
 
-# Trigger pull deadzone (0.00..=0.20) below which faint baseline preload (strength 1) stays quiet at rest
-rest_deadzone = 0.03
+# Below this trigger pull (0.00..=0.20), resistance and its entry accent are silent
+rest_deadzone = 0.04
 ";
 
 fn parse_bool(val: &str) -> Option<bool> {
@@ -130,12 +134,19 @@ pub fn parse_ini(text: &str) -> Config {
                     cfg.enabled = b;
                 }
             }
+            ("general", "sdl_wgi") | ("", "sdl_wgi") => {
+                if let Some(value) = parse_bool(val) {
+                    cfg.sdl_wgi = value;
+                }
+            }
             ("general", "debug_log") | ("", "debug_log") => {
                 if let Some(b) = parse_bool(val) {
                     cfg.debug_log = b;
                 }
             }
-            ("triggers", "gamepad_index") | ("general", "gamepad_index") | ("", "gamepad_index") => {
+            ("triggers", "gamepad_index")
+            | ("general", "gamepad_index")
+            | ("", "gamepad_index") => {
                 if let Some(idx) = parse_i32_clamped(val, -1, 15) {
                     cfg.gamepad_index = idx;
                 }
@@ -183,16 +194,12 @@ pub fn parse_ini(text: &str) -> Config {
                     cfg.weapon_pulse_ms = ms;
                 }
             }
-            ("tuning", "bite_pulse_ms")
-            | ("general", "bite_pulse_ms")
-            | ("", "bite_pulse_ms") => {
+            ("tuning", "bite_pulse_ms") | ("general", "bite_pulse_ms") | ("", "bite_pulse_ms") => {
                 if let Some(ms) = parse_u32_clamped(val, 15, 150) {
                     cfg.bite_pulse_ms = ms;
                 }
             }
-            ("tuning", "rest_deadzone")
-            | ("general", "rest_deadzone")
-            | ("", "rest_deadzone") => {
+            ("tuning", "rest_deadzone") | ("general", "rest_deadzone") | ("", "rest_deadzone") => {
                 if let Some(f) = parse_f64_clamped(val, 0.0, 0.20) {
                     cfg.rest_deadzone = f;
                 }
@@ -204,15 +211,10 @@ pub fn parse_ini(text: &str) -> Config {
     cfg
 }
 
-pub fn load_or_create(path: &Path) -> Config {
-    if !path.exists() {
-        let _ = fs::write(path, DEFAULT_INI);
-        return Config::default();
-    }
-    match fs::read_to_string(path) {
-        Ok(text) => parse_ini(&text),
-        Err(_) => Config::default(),
-    }
+pub fn load_or_create(dir: Option<&ModsDir>) -> Config {
+    dir.and_then(|dir| dir.read_ini(DEFAULT_INI).ok())
+        .map(|text| parse_ini(&text))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -220,11 +222,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bundled_profile_matches_new_install() {
+        assert_eq!(parse_ini(DEFAULT_INI), Config::default());
+        assert_eq!(
+            parse_ini(include_str!("../../../docs/impulse_vi.ini")),
+            Config::default()
+        );
+    }
+
+    #[test]
     fn parses_custom_config_values() {
         let ini = "
         [general]
         enabled = false
         debug_log = 1
+        sdl_wgi = false
         resistance_scale = 0.8
         vibration_scale = 0.5
         [triggers]
@@ -241,6 +253,7 @@ mod tests {
         let cfg = parse_ini(ini);
         assert!(!cfg.enabled);
         assert!(cfg.debug_log);
+        assert!(!cfg.sdl_wgi);
         assert_eq!(cfg.gamepad_index, 2);
         assert!((cfg.resistance_scale - 0.8).abs() < 1e-9);
         assert!((cfg.vibration_scale - 0.5).abs() < 1e-9);

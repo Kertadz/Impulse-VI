@@ -2,32 +2,20 @@ mod config;
 mod effects;
 mod hooks;
 mod logger;
+mod sdl;
+mod storage;
 mod worker;
 
 use std::ffi::c_void;
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
 use windows::core::BOOL;
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::System::LibraryLoader::{DisableThreadLibraryCalls, GetModuleFileNameW};
+use windows::Win32::System::LibraryLoader::DisableThreadLibraryCalls;
 use windows::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
 
 static WORKER_HANDLE: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
-
-fn module_directory(hmodule: HMODULE) -> PathBuf {
-    let mut buf = vec![0u16; 1024];
-    let len = unsafe { GetModuleFileNameW(Some(hmodule), &mut buf) } as usize;
-    if len > 0 {
-        let s = String::from_utf16_lossy(&buf[..len]);
-        let p = PathBuf::from(s);
-        if let Some(parent) = p.parent() {
-            return parent.to_path_buf();
-        }
-    }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-}
 
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(
@@ -38,10 +26,10 @@ pub unsafe extern "system" fn DllMain(
     match reason {
         DLL_PROCESS_ATTACH => {
             let _ = DisableThreadLibraryCalls(hmodule);
-            let dir = module_directory(hmodule);
+            let module_id = hmodule.0 as usize;
             if let Ok(handle) = thread::Builder::new()
                 .name("impulse-vi-worker".to_string())
-                .spawn(move || worker::run_worker(dir))
+                .spawn(move || worker::run_worker(storage::ModsDir::locate(module_id)))
             {
                 if let Ok(mut guard) = WORKER_HANDLE.lock() {
                     *guard = Some(handle);

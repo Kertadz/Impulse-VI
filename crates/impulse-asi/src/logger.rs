@@ -1,34 +1,23 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Mutex;
 
-static LOG_FILE: Mutex<Option<File>> = Mutex::new(None);
-static LOG_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+use crate::storage::ModsDir;
 
-pub fn init(path: PathBuf, enabled: bool) {
-    LOG_ENABLED.store(enabled, std::sync::atomic::Ordering::SeqCst);
-    let _ = fs::create_dir_all(path.parent().unwrap_or_else(|| std::path::Path::new(".")));
-    if let Ok(file) = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&path)
-    {
-        if let Ok(mut guard) = LOG_FILE.lock() {
-            *guard = Some(file);
+static LOG_FILE: Mutex<Option<File>> = Mutex::new(None);
+
+pub fn configure(dir: Option<&ModsDir>, enabled: bool) {
+    if let Ok(mut file) = LOG_FILE.lock() {
+        if !enabled {
+            *file = None;
+        } else if file.is_none() {
+            *file = dir.and_then(|dir| dir.open_log().ok());
         }
     }
 }
 
-pub fn set_debug_enabled(enabled: bool) {
-    LOG_ENABLED.store(enabled, std::sync::atomic::Ordering::SeqCst);
-}
-
 pub fn info(msg: &str) {
-    if LOG_ENABLED.load(std::sync::atomic::Ordering::SeqCst) {
-        write_line("INFO", msg);
-    }
+    write_line("INFO", msg);
 }
 
 pub fn always(msg: &str) {

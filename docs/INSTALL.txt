@@ -1,4 +1,4 @@
-Impulse VI v1.0.0 - Installation & Quick Guide
+Impulse VI | SDL3 trigger build - Installation & Quick Guide
 ============================================
 
 1. Make sure your Xbox controller is running in GIP / Xbox One mode:
@@ -9,25 +9,34 @@ Impulse VI v1.0.0 - Installation & Quick Guide
 2. Optional hardware check before launching the game:
    Run tools\impulse-vi-trigger-test.exe while keeping focus on the test window.
    Confirm LT, RT, and LT+RT vibrate independently with body motors off.
+   The standalone test may use WGI. The ASI requires the game's SDL3 trigger channel.
 
-3. Install the mod (choose ONE folder in your VODKA directory):
-   - Recommended: copy impulse_vi.asi and impulse_vi.ini into VODKA\mods\
-     (loaded directly by vodka.exe, independent of VISE ABI updates)
-   - Alternative: copy impulse_vi.asi and impulse_vi.ini into VODKA\plugins\
-     (loaded by VISE as a plain ASI)
+3. Copy impulse_vi.asi and impulse_vi.ini into VODKA\mods\.
+   The mod uses the existing mods folder for all settings and diagnostics.
+   If the folder is unavailable it uses built-in defaults in memory.
 
-4. Configure anytime (optional):
-   Open configurator.html in any browser (or the online GitHub Pages configurator)
-   to adjust intensities, presets, and motor curve settings and save impulse_vi.ini
-   (auto-reloaded every ~1 second while playing).
+4. Configure the triggers:
+   Open configurator.html or use the online configurator. Open your current
+   mods\impulse_vi.ini before making edits. Adjust LT and RT individually
+   or link them. G7 Pro Strong starts at 115% LT and 120% RT.
+   Click Save to mods and select VODKA\mods. If direct saving is unavailable,
+   copy the INI preview into mods\impulse_vi.ini. The mod reloads it in about
+   a second. Changing sdl_wgi requires restarting the game.
 
-5. Launch the game and check impulse_vi.log in the same folder as impulse_vi.asi.
+5. Logging is off by default. For diagnostics, set debug_log = true before launch.
+   Check VODKA\mods\impulse_vi.log.
    It logs:
    - Located game_scarlett_master.exe
-   - Hooked host XInputSetState IAT
    - Hooked pad apply slot
-   - WGI gamepad ready
-   - L2/R2 DualSense trigger effect transitions (when debug_log = true)
+   - SDL3 trigger output ready (when the first effect arrives)
+   - L2/R2 trigger effect transitions (when debug_log = true)
+
+   The mod uses only the host's SDL3 trigger API. Grip rumble belongs to the game.
+   For G7 Pro use sdl_wgi = true. Restart the game after changing this driver setting.
+   Enable SDL3 in VODKA. If your pad lacks trigger rumble, the mod waits.
+   Set gamepad_index = -1 for automatic selection or use the SDL3 list index.
+   For an A/B check, set enabled = false, then true in the INI while playing.
+   Compare the same road or collision with both values. No restart is needed.
 
 6. Uninstall:
-   Delete impulse_vi.asi, impulse_vi.ini, and impulse_vi.log.
+   Remove impulse_vi.asi, impulse_vi.ini and the optional impulse_vi.log from mods.
