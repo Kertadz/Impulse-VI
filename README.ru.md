@@ -2,25 +2,33 @@
 
 # Impulse VI
 
-**[Скачать v1.1.0 для Windows x64](https://github.com/Kertadz/Impulse-VI/releases/download/v1.1.0/Impulse-VI-v1.1.0-win64.zip)** · [Настроить курки](https://kertadz.github.io/Impulse-VI/) · [Что нового](https://github.com/Kertadz/Impulse-VI/releases/tag/v1.1.0)
+**[Скачать v1.2.0 для Windows x64](https://github.com/Kertadz/Impulse-VI/releases/download/v1.2.0/Impulse-VI-v1.2.0-win64.zip)** · [Что нового](https://github.com/Kertadz/Impulse-VI/releases/tag/v1.2.0)
 
 Impulse VI переносит эффекты адаптивных курков GTA VI на отдельные вибромоторы **LT и RT** в геймпадах Xbox и GameSir при игре через VODKA. При нажатии вибрация имитирует нарастающее сопротивление. Выстрел ощущается как короткий удар с плавным затуханием. Силу и длительность вибрации в ручках задаёт сама игра.
 
-[![Конфигуратор Impulse VI. Профиль G7 Pro, левый курок 115%, правый 120%](docs/images/configurator-ru.png)](https://kertadz.github.io/Impulse-VI/)
+![Конфигуратор Impulse VI. Профиль G7 Pro, левый курок 115%, правый 120%](docs/images/configurator-ru.png)
 
 ## Установка и обновление
 
 Понадобятся **Windows 10 или 11 x64**, VODKA с включённой библиотекой SDL3 и геймпад с отдельными вибромоторами в курках. Мод рассчитан на сборку `game_scarlett_master.exe` версии `1.0.2.1`. Для чтения эффектов использован интерфейс VODKA `0.9.1`. На других сборках игра может не передавать эффекты моду.
 
-1. Закрой игру и распакуй [ZIP-архив релиза](https://github.com/Kertadz/Impulse-VI/releases/download/v1.1.0/Impulse-VI-v1.1.0-win64.zip). В разделе **Assets** выбирай `Impulse-VI-v1.1.0-win64.zip`. В архивах **Source code** готового мода нет.
-2. Найди папку с `vodka.exe`. Скопируй в неё папку `mods` из архива. В `VODKA\mods` должны лежать `impulse_vi.asi` и `impulse_vi.ini`.
+1. Закрой игру и распакуй [ZIP-архив релиза](https://github.com/Kertadz/Impulse-VI/releases/download/v1.2.0/Impulse-VI-v1.2.0-win64.zip). В разделе **Assets** выбирай `Impulse-VI-v1.2.0-win64.zip`. В архивах **Source code** готового мода нет.
+2. Найди папку с `vodka.exe`. Скопируй в неё папку `mods` из архива. В `VODKA\mods` должны лежать `impulse_vi.asi`, `impulse_vi.ini` и `impulse-vi-configurator.exe`.
 3. Подключи геймпад, запусти игру и проверь курки при прицеливании и стрельбе. Курки вибрируют, когда игра передаёт эффект. В меню они могут молчать.
 
-**При обновлении с v1.0.0** замени только `impulse_vi.asi` и сохрани свой `impulse_vi.ini`. Если мод уже установлен в `plugins`, обнови его там и оставь одну копию. Папка для INI и журнала — `VODKA\mods`. При нескольких геймпадах начни с `gamepad_index = -1` — в v1.1.0 индексы берутся из списка SDL3.
+**При обновлении с v1.0.0 или v1.1.0** добавь `impulse-vi-configurator.exe`, замени `impulse_vi.asi` и сохрани свой `impulse_vi.ini`. Если мод уже установлен в `plugins`, обнови его там и оставь одну копию. Папка для INI и журнала — `VODKA\mods`. При нескольких геймпадах начни с `gamepad_index = -1` — в v1.2.0 индексы берутся из списка SDL3.
+
+## Проверка LT и RT без запуска игры
+
+Открой `mods\impulse-vi-configurator.exe` в папке эмулятора. Конфигуратор использует соседнюю `SDL3.dll` из папки эмулятора и Microsoft Edge WebView2 Runtime. Если в архиве есть `WebView2Loader.dll`, оставь её рядом с EXE. Рабочие данные окна находятся рядом с ним в `Impulse-VI.WebView2`.
+
+1. Выбери **Открыть INI** и свой `mods\impulse_vi.ini`. Двигай ползунки LT и RT. Тест использует текущие значения до сохранения.
+2. В блоке **Тест курков** нажми **LT**, **RT** или **Оба**. В отдельном окне пройдут три импульса за 1,2 секунды. Чтобы остановить проверку, закрой это окно. Процент на кнопке показывает мощность команды для сигнала 3 из 8. Ползунок задаёт усиление всех эффектов.
+3. Для G7 Pro нажми **Тест нажатием курка**. Оставь открывшееся окно активным. Отпусти оба курка, нажми LT, затем RT. Окно показывает ход каждого курка. Закрытие окна или смена фокуса останавливает тест. Через 30 секунд окно закроется само.
 
 ## Настройка силы вибрации
 
-1. Открой [онлайн-конфигуратор](https://kertadz.github.io/Impulse-VI/). Для работы без интернета запусти `configurator.html` из архива. Нажми **Открыть INI** и выбери свой `VODKA\mods\impulse_vi.ini`.
+1. Запусти `mods\impulse-vi-configurator.exe`. Нажми **Открыть INI** и выбери свой `VODKA\mods\impulse_vi.ini`.
 2. Настрой LT и RT по отдельности или нажми **Связать курки**. Тогда при следующем движении ползунка оба курка получат одинаковую силу.
 3. Нажми **Сохранить в mods** и выбери папку `VODKA\mods`. Если браузер не поддерживает прямую запись, скопируй текст из предпросмотра INI в этот файл вручную.
 
@@ -86,10 +94,10 @@ cargo test --workspace --locked
 cargo build --release --workspace --locked
 ```
 
-Скопируй `target\release\impulse_vi.dll` под именем `impulse_vi.asi`. Утилита проверки находится в `target\release\impulse-vi-trigger-test.exe`. Чтобы открыть конфигуратор из исходников, запусти [docs/index.html](docs/index.html) локально в браузере.
+Скопируй `target\release\impulse_vi.dll` под именем `impulse_vi.asi`. Утилита проверки находится в `target\release\impulse-vi-trigger-test.exe`. Для теста курков скопируй `target\release\impulse-vi-configurator.exe` в `mods`.
 
 ## Удаление
 
-Закрой игру. Удали установленный `impulse_vi.asi` и, если они больше не нужны, `impulse_vi.ini` и `impulse_vi.log` из `VODKA\mods`.
+Закрой игру и конфигуратор. Удали из `mods` файлы конфигуратора `impulse-vi-configurator.exe`, `WebView2Loader.dll` (если поставлялась с EXE) и папку `Impulse-VI.WebView2`. Удали установленный `impulse_vi.asi` и, если они больше не нужны, `impulse_vi.ini` и `impulse_vi.log` из `VODKA\mods`.
 
 [Лицензия MIT](LICENSE)

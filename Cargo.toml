@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/trigger-test", "crates/impulse-asi"]
+members = ["crates/trigger-test", "crates/impulse-asi", "crates/configurator"]
 resolver = "2"
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 authors = ["Kertadz"]
 description = "Impulse VI - Xbox Impulse Trigger support for GTA VI / VODKA"

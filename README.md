@@ -2,25 +2,33 @@
 
 # Impulse VI
 
-**[Download v1.1.0 for Windows x64](https://github.com/Kertadz/Impulse-VI/releases/download/v1.1.0/Impulse-VI-v1.1.0-win64.zip)** · [Configure LT and RT](https://kertadz.github.io/Impulse-VI/?lang=en) · [Release notes](https://github.com/Kertadz/Impulse-VI/releases/tag/v1.1.0)
+**[Download v1.2.0 for Windows x64](https://github.com/Kertadz/Impulse-VI/releases/download/v1.2.0/Impulse-VI-v1.2.0-win64.zip)** · [Release notes](https://github.com/Kertadz/Impulse-VI/releases/tag/v1.2.0)
 
 Impulse VI translates GTA VI’s adaptive trigger effects into independent **LT and RT vibration** on Xbox and GameSir controllers when playing through VODKA. You can feel the trigger firm up as you squeeze, then get a short kick that fades after the shot. The game controls the timing and strength of grip rumble.
 
-[![Impulse VI configurator with the G7 Pro Strong profile at 115% LT and 120% RT](docs/images/configurator-en.png)](https://kertadz.github.io/Impulse-VI/?lang=en)
+![Impulse VI configurator with the G7 Pro Strong profile at 115% LT and 120% RT](docs/images/configurator-en.png)
 
 ## Install or upgrade
 
 You need **Windows 10 or 11 x64**, VODKA with SDL3 enabled, and a controller with separate trigger motors. The mod targets `game_scarlett_master.exe` build `1.0.2.1`. VODKA `0.9.1` was the reference for the effect hook. Other builds may not pass effects to the mod.
 
-1. Close the game and extract the [release ZIP](https://github.com/Kertadz/Impulse-VI/releases/download/v1.1.0/Impulse-VI-v1.1.0-win64.zip). Under **Assets**, choose `Impulse-VI-v1.1.0-win64.zip`. The **Source code** archives do not contain the compiled mod.
+1. Close the game and extract the [release ZIP](https://github.com/Kertadz/Impulse-VI/releases/download/v1.2.0/Impulse-VI-v1.2.0-win64.zip). Under **Assets**, choose `Impulse-VI-v1.2.0-win64.zip`. The **Source code** archives do not contain the compiled mod.
 2. Copy the archive’s `mods` folder into the directory containing `vodka.exe`. Check for `VODKA\mods\impulse_vi.asi` and `VODKA\mods\impulse_vi.ini`.
 3. Connect your controller, launch the game, and try aiming and firing. The mod plays effects sent by the game. Pressing a trigger in a menu may produce no vibration.
 
-**Upgrading from v1.0.0?** Replace only `impulse_vi.asi` and keep your existing `impulse_vi.ini`. If your ASI is in `plugins`, update it there and keep just one copy. Settings and logs belong in `VODKA\mods` regardless of the loader. With multiple pads, start with `gamepad_index = -1` because v1.1.0 uses SDL3 controller indices.
+**Upgrading from v1.0.0 or v1.1.0?** Add `impulse-vi-configurator.exe`, replace `impulse_vi.asi` and keep your existing `impulse_vi.ini`. If your ASI is in `plugins`, update it there and keep just one copy. Settings and logs belong in `VODKA\mods` regardless of the loader. With multiple pads, start with `gamepad_index = -1` because v1.2.0 uses SDL3 controller indices.
+
+## Preview the triggers without launching the game
+
+Run `mods\impulse-vi-configurator.exe`. It uses the emulator's existing `SDL3.dll` one folder above `mods` and the Microsoft Edge WebView2 Runtime. If the build includes `WebView2Loader.dll`, keep it next to the EXE. The app keeps its private WebView profile in `Impulse-VI.WebView2` beside the EXE.
+
+1. Choose **Open INI** and select your current `mods\impulse_vi.ini`. Adjust LT and RT. The preview uses your current slider values before you save.
+2. Choose **LT**, **RT** or **Both**. A separate window sends three pulses over 1.2 seconds. Close it to stop the test. Each button shows the motor output for a level 3 of 8 signal. The sliders set the gain applied to effects.
+3. For the G7 Pro, choose **Test by squeezing a trigger**. Keep the small window active. Release both triggers, then squeeze LT and RT in turn. Watch each trigger's travel in percent. Closing the window or switching away stops the test. The window closes after 30 seconds.
 
 ## Adjust vibration strength
 
-1. Open the [web configurator](https://kertadz.github.io/Impulse-VI/?lang=en) or the offline `configurator.html` in the ZIP. Choose **Open INI** and select your current `VODKA\mods\impulse_vi.ini`.
+1. Launch `mods\impulse-vi-configurator.exe`. Choose **Open INI** and select your current `VODKA\mods\impulse_vi.ini`.
 2. Adjust LT and RT independently. Select **Link triggers** to set both to the same strength the next time you move either slider.
 3. Choose **Save to mods** and select the `VODKA\mods` folder. If your browser cannot write directly, expand the INI preview and paste the text into the file yourself.
 
@@ -86,10 +94,10 @@ cargo test --workspace --locked
 cargo build --release --workspace --locked
 ```
 
-Copy `target\release\impulse_vi.dll` as `impulse_vi.asi`. The test utility is at `target\release\impulse-vi-trigger-test.exe`. Open [docs/index.html](docs/index.html) locally to use the configurator from source.
+Copy `target\release\impulse_vi.dll` as `impulse_vi.asi`. The test utility is at `target\release\impulse-vi-trigger-test.exe`. Copy `target\release\impulse-vi-configurator.exe` to `mods` to test the triggers.
 
 ## Uninstall
 
-Close the game and remove the installed `impulse_vi.asi`. Delete `impulse_vi.ini` and `impulse_vi.log` from `VODKA\mods` if you no longer need them.
+Close the game and the configurator. Remove `impulse-vi-configurator.exe`, the `Impulse-VI.WebView2` folder and `WebView2Loader.dll` if included with the EXE. Remove the installed `impulse_vi.asi`. Delete `impulse_vi.ini` and `impulse_vi.log` from `VODKA\mods` if you no longer need them.
 
 [MIT License](LICENSE)

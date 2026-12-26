@@ -11,14 +11,16 @@ Impulse VI | SDL3 trigger build - Installation & Quick Guide
    Confirm LT, RT, and LT+RT vibrate independently with body motors off.
    The standalone test may use WGI. The ASI requires the game's SDL3 trigger channel.
 
-3. Copy impulse_vi.asi and impulse_vi.ini into VODKA\mods\.
+3. Copy impulse_vi.asi, impulse-vi-configurator.exe and impulse_vi.ini into VODKA\mods\.
    The mod uses the existing mods folder for all settings and diagnostics.
    If the folder is unavailable it uses built-in defaults in memory.
 
 4. Configure the triggers:
-   Open configurator.html or use the online configurator. Open your current
+   Run mods\impulse-vi-configurator.exe. Open your existing
    mods\impulse_vi.ini before making edits. Adjust LT and RT individually
    or link them. G7 Pro Strong starts at 115% LT and 120% RT.
+   Test LT, RT or Both with the game closed. Close the pulse window to stop.
+   Choose Test by squeezing a trigger for a 30-second physical input test.
    Click Save to mods and select VODKA\mods. If direct saving is unavailable,
    copy the INI preview into mods\impulse_vi.ini. The mod reloads it in about
    a second. Changing sdl_wgi requires restarting the game.
@@ -39,4 +41,6 @@ Impulse VI | SDL3 trigger build - Installation & Quick Guide
    Compare the same road or collision with both values. No restart is needed.
 
 6. Uninstall:
+   Close the configurator. Remove impulse-vi-configurator.exe, the Impulse-VI.WebView2
+   folder and WebView2Loader.dll if included with the EXE from mods.
    Remove impulse_vi.asi, impulse_vi.ini and the optional impulse_vi.log from mods.

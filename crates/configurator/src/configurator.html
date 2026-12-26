@@ -173,6 +173,40 @@ dialog .bar{justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:23px}
   .stage{column-gap:14px;padding-left:10px;padding-right:10px}.title h1{font-size:21px}
   .scale span:nth-child(2){display:none}.action{font-size:13px}.brand{font-size:21px}.preset{font-size:12px}
 }
+
+.tester{display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:12px 20px;align-items:center;
+  padding:19px 27px;border-top:1px solid var(--edge);background:#1b1d22}
+.tester h2{font-size:17px;gap:9px}
+.tester p,.testDevice{font-size:13px;color:var(--secondary)}
+.tester p{margin-top:4px}
+#testActions,.testDevice{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.testDevice{grid-column:1/-1;gap:5px 10px}
+.testDevice select{padding:4px 8px;max-width:100%}
+#byPull{margin-left:auto;font-size:13px;color:var(--lime);padding:0 8px;min-height:32px;background:transparent}
+
+#pullLevel{color:#edf2fa;font-variant-numeric:tabular-nums;white-space:pre}
+@media(max-width:720px){#byPull{margin-left:0}}
+#triggerStatus:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin:0 8px 2px 0}
+#triggerStatus[data-kind=ready]{color:var(--lime)}
+#triggerStatus[data-kind=error]{color:#ffd080}
+.try{font-size:14px;min-width:98px;padding:0 13px;min-height:41px;gap:8px;background:#26292f;border-color:#42454c;color:var(--tint);font-variant-numeric:tabular-nums}
+.try small{color:currentColor;font-size:13px;font-weight:500}
+.try:not(:disabled):hover{border-color:var(--tint);color:var(--tint)}
+.try:disabled{opacity:.5;cursor:not-allowed}
+.play{border:6px solid transparent;border-left:9px solid currentColor;border-right:none}
+.tester [hidden]{display:none}
+@media(max-width:1080px){
+ .tester{padding:17px 20px;grid-template-columns:1fr;gap:10px}
+ #testActions{display:grid;grid-template-columns:repeat(3,1fr)}
+ .try{min-width:0}
+}
+@media(max-width:660px){
+ .tester{padding:15px}
+ #testActions{grid-template-columns:repeat(3,1fr)}
+ .try{min-height:44px}
+ .tester p,.testDevice{font-size:13px}
+}
+
 </style>
 </head>
 <body>
@@ -201,6 +235,24 @@ dialog .bar{justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:23px}
       </figure>
       <div id="right" class="trigger right"></div>
     </div>
+
+    <section class="tester" aria-labelledby="tryTitle">
+      <div class="testIntro">
+        <h2 id="tryTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4"/></svg><span data-text="tryTitle"></span></h2>
+        <p data-text="tryHint"></p>
+      </div>
+      <div id="testActions" role="group" aria-labelledby="tryTitle">
+        <button class="try left" id="testLT" data-test="lt"><span class="play"></span>LT <small id="powerLT"></small></button>
+        <button class="try right" id="testRT" data-test="rt"><span class="play"></span>RT <small id="powerRT"></small></button>
+        <button class="try" id="testBoth" data-test="both"><span class="play"></span><span data-text="tryBoth"></span></button>
+      </div>
+      <div class="testDevice">
+        <span id="triggerStatus" role="status" aria-live="polite"></span>
+        <select id="testDevice" hidden></select>
+        <span id="pullLevel" hidden></span>
+        <button type="button" id="byPull" hidden data-text="byPull"></button>
+      </div>
+    </section>
     <div class="presets">
       <span><i data-icon="tune"></i><span data-text="profile"></span></span>
       <div class="preset-list" id="presets"></div>
@@ -303,6 +355,17 @@ function icon(id) {
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML = icon(el.dataset.icon));
 
 const labels = {
+  tryTitle:['Тест курков','Test triggers'],
+  tryHint:['3 импульса · Закрой окно, чтобы остановить','3 pulses · Close the test window to stop'],
+  byPull:['Тест нажатием курка','Test by squeezing a trigger'],
+  tryBoth:['Оба','Both'],
+  tryPad:['Геймпад для проверки','Test controller'],
+  disabledTest:['Включи вибрацию вверху страницы.','Turn on vibration at the top of the page.'],
+  silent:['Увеличь силу курков и ритмичной вибрации.','Raise trigger strength and rhythmic vibration.'],
+  noNative:['Подключи геймпад в режиме Xbox One / GIP.','Connect a gamepad in Xbox One / GIP mode.'],
+  connected:['Геймпад подключён','Gamepad connected'],
+  starting:['Проверяю геймпад…','Checking controller…'],
+
   title:['Сила вибрации','Trigger vibration'],
   sub:['100% — базовая сила курка. До 150% можно усилить слабые эффекты. Вибрацией ручек управляет игра.','100% is the base strength. Boost light effects up to 150%. The game controls grip rumble.'],
   load:['Открыть INI','Open INI'],save:['Сохранить в mods','Save to mods'],
@@ -427,7 +490,9 @@ function setStatus(key,kind='') {
   $('status').textContent=tr(key);
   $('status').dataset.state=kind;
 }
+let tester;
 function refresh(){
+  tester?.render();
   for(const key of KEYS){
     const el=$(key);
     if(bools.includes(key)){el.checked=state[key]; continue;}
@@ -676,8 +741,79 @@ window.addEventListener('beforeunload',event=>{
   if(dirty()){event.preventDefault();event.returnValue='';}
 });
 window.addEventListener('resize',drawCurve);
-translate(lang);
+// Only the Windows host exposes the test commands. Previews never write the INI.
+tester = (() => {
+  const host = window.chrome.webview;
+  const select = $('testDevice');
+  const buttons = [...document.querySelectorAll('[data-test]')];
+  const live = $('byPull');
+  const meter = $('pullLevel');
+  let count = null, driver = '';
 
+  function levels(side){
+    // The rhythm curve at the third of eight steps, using the unsaved gains.
+    const signal = state.erm_floor+(1-state.erm_floor)*Math.pow(3/8,state.curve_exponent);
+    const strength = key => state.enabled ? clamp(signal*state.vibration_scale*state[key]) : 0;
+    return [side==='rt'?0:strength(left),side==='lt'?0:strength(right)];
+  }
+
+  function render(){
+    $('powerLT').textContent=percent(levels('lt')[0])+'%';
+    $('powerRT').textContent=percent(levels('rt')[1])+'%';
+    select.setAttribute('aria-label',tr('tryPad'));
+    const status=!state.enabled?'disabledTest':count===null?'starting':!count?'noNative':
+      !levels('both').some(Boolean)?'silent':'connected';
+    for(const button of buttons){
+      const side=button.dataset.test;
+      const motors=levels(side);
+      button.disabled=status!=='connected' || !motors.some(Boolean);
+      const title=side==='both'?tr('tryBoth'):side.toUpperCase();
+      button.setAttribute('aria-label',tr('tryTitle')+' · '+title+' '+motors.filter(Boolean).map(v=>percent(v)+'%').join(' / '));
+    }
+    const note=$('triggerStatus');
+    let msg=tr(status);
+    if(count)msg+=' · '+driver+' #'+(Number(select.value)+1);
+    if(note.textContent!==msg)note.textContent=msg;
+    note.dataset.kind=status==='connected'?'ready':status==='starting'?'':'error';
+    live.hidden=false;
+    live.disabled=status!=='connected';
+    meter.hidden=!count;
+  }
+
+  function test(mode,side){
+    const [l,r]=levels(side);
+    if(!count || (!l && !r) || document.hidden)return;
+    host.postMessage([mode,lang,select.value,Math.round(l*65535),Math.round(r*65535)].join(':'));
+  }
+
+  host.addEventListener('message',event=>{
+    if(typeof event.data!=='string')return;
+    const [type,id,a,b]=event.data.split(':');
+    if(type==='pads' && /^\d+$/.test(id)){
+      const next=Math.min(Number(id),64);
+      if(next===count && driver===a)return;
+      driver=a==='SDL3'?'SDL3 · WGI':'WGI';
+      count=next;
+      const selected=select.value;
+      select.replaceChildren();
+      for(let n=0;n<count;n++)select.add(new Option(driver+' #'+(n+1),n));
+      select.value=Number(selected)<count?selected||'0':'0';
+      select.hidden=count<=1;
+      meter.textContent='';
+      render();
+    }
+    if(type==='axes' && id===select.value)meter.textContent='LT '+a+'%   RT '+b+'%';
+  });
+  select.onchange=()=>{meter.textContent='';render();};
+  for(const button of buttons)button.onclick=()=>test('pulse',button.dataset.test);
+  live.onclick=()=>test('press','both');
+  const poll=()=>{if(!document.hidden)host.postMessage('pads')};
+  poll();
+  setInterval(poll,1200);
+  return {render};
+})();
+
+translate(lang);
 </script>
 </body>
 </html>

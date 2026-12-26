@@ -51,12 +51,12 @@ jobs:
           New-Item -ItemType Directory -Force dist/staging/mods, dist/staging/tools | Out-Null
           Copy-Item target/release/impulse_vi.dll dist/staging/mods/impulse_vi.asi
           Copy-Item docs/impulse_vi.ini dist/staging/mods/impulse_vi.ini
+          Copy-Item target/release/impulse-vi-configurator.exe dist/staging/mods/
           Copy-Item target/release/impulse-vi-trigger-test.exe dist/staging/tools/
           Copy-Item README.md dist/staging/
           Copy-Item README.ru.md dist/staging/
           Copy-Item LICENSE dist/staging/
           Copy-Item docs/INSTALL.txt dist/staging/
-          Copy-Item docs/index.html dist/staging/configurator.html
           Compress-Archive -Path dist/staging/* -DestinationPath dist/Impulse-VI-win64.zip -Force
 
       - name: Upload build artifact

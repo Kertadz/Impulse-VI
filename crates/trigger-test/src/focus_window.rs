@@ -3,9 +3,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
-    PeekMessageW, RegisterClassW, SetForegroundWindow, ShowWindow, TranslateMessage,
-    CS_HREDRAW, CS_VREDRAW, MSG, PM_REMOVE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WNDCLASSW,
-    WS_CAPTION, WS_SYSMENU, WS_VISIBLE,
+    PeekMessageW, RegisterClassW, SetForegroundWindow, ShowWindow, TranslateMessage, CS_HREDRAW,
+    CS_VREDRAW, MSG, PM_REMOVE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WNDCLASSW, WS_CAPTION, WS_SYSMENU,
+    WS_VISIBLE,
 };
 
 unsafe extern "system" fn wnd_proc(
@@ -72,8 +72,12 @@ impl FocusWindow {
         }
     }
 
+    pub fn handle(&self) -> HWND {
+        self.hwnd
+    }
+
     pub fn is_foreground(&self) -> bool {
-        unsafe { GetForegroundWindow() == self.hwnd }
+        unsafe { GetForegroundWindow() == self.handle() }
     }
 }
 
