@@ -16,6 +16,7 @@ use windows::{
 };
 
 struct Test {
+    grips: bool,
     english: bool,
     index: usize,
     strength: [u16; 2],
@@ -30,10 +31,20 @@ fn options(text: &str) -> Option<Test> {
     };
     let index = fields.next()?.parse().ok()?;
     let strength = [fields.next()?.parse().ok()?, fields.next()?.parse().ok()?];
-    if fields.next().is_some() || index >= 64 || strength == [0, 0] {
+    let grips = match fields.next() {
+        None => false,
+        Some("grips") => true,
+        _ => return None,
+    };
+    if fields.next().is_some()
+        || index >= 64
+        || strength == [0, 0]
+        || (grips && strength[0] != 0 && strength[1] != 0)
+    {
         return None;
     }
     Some(Test {
+        grips,
         english,
         index,
         strength,
@@ -79,7 +90,16 @@ fn run(test: Test, auto: bool) -> Result<(), String> {
     if !win.is_foreground() {
         return Ok(());
     }
-    let instruction = if auto {
+    if test.grips && !auto {
+        return Err("Invalid motor test".into());
+    }
+    let instruction = if test.grips {
+        if test.english {
+            "Grip test. Close to stop."
+        } else {
+            "Проверка ручки. Закрой окно для остановки."
+        }
+    } else if auto {
         if test.english {
             "Trigger test. Close this window to stop."
         } else {
@@ -156,6 +176,7 @@ fn run(test: Test, auto: bool) -> Result<(), String> {
                     pulse(
                         &mut pad,
                         test.index,
+                        false,
                         if held[0] { lt } else { 0 },
                         if held[1] { rt } else { 0 },
                     )?;
@@ -166,10 +187,16 @@ fn run(test: Test, auto: bool) -> Result<(), String> {
         }
         let remaining = 30u64.saturating_sub(start.elapsed().as_secs());
         if auto && seen && auto_start.is_none() && start.elapsed() >= Duration::from_millis(250) {
-            pulse(&mut pad, test.index, lt, rt)?;
+            pulse(&mut pad, test.index, test.grips, lt, rt)?;
             auto_start = Some(Instant::now());
         }
-        let message = if auto && seen {
+        let message = if test.grips && seen {
+            format!(
+                "{instruction}\r\n\r\nL  {}%               R  {}%",
+                power(lt),
+                power(rt)
+            )
+        } else if auto && seen {
             format!(
                 "{instruction}\r\n\r\nLT  {}%               RT  {}%",
                 power(lt),
@@ -195,11 +222,18 @@ fn run(test: Test, auto: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn pulse(pad: &mut Preview, index: usize, left: u16, right: u16) -> Result<(), String> {
+fn pulse(
+    pad: &mut Preview,
+    index: usize,
+    grips: bool,
+    left: u16,
+    right: u16,
+) -> Result<(), String> {
     if left == 0 && right == 0 {
         return Ok(());
     }
-    let cmd = format!("play:1:{index}:{left}:{right}");
+    let action = if grips { "grips" } else { "play" };
+    let cmd = format!("{action}:1:{index}:{left}:{right}");
     if pad.receive(&cmd, true).as_deref() != Some("result:1:playing") {
         return Err("LT / RT: SDL3 / WGI output failed".into());
     }
@@ -211,6 +245,8 @@ mod tests {
     use super::*;
     #[test]
     fn validate_inputs() {
+        assert!(options("ru:0:0:800:grips").unwrap().grips);
+        assert!(options("ru:0:1:800:grips").is_none());
         assert_eq!(options("ru:0:65535:0").unwrap().strength, [65535, 0]);
         assert_eq!(options("en:1:0:800").unwrap().index, 1);
         for msg in [

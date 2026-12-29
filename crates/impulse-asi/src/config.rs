@@ -4,7 +4,11 @@ use crate::storage::ModsDir;
 pub struct Config {
     pub enabled: bool,
     pub debug_log: bool,
-    pub sdl_wgi: bool,
+    pub prefer_wgi: bool,
+    pub xbox_mix: bool,
+    pub grip_left: f64,
+    pub grip_right: f64,
+    pub grip_limit: f64,
     pub gamepad_index: i32,
     pub left_intensity: f64,
     pub right_intensity: f64,
@@ -22,7 +26,11 @@ impl Default for Config {
         Self {
             enabled: true,
             debug_log: false,
-            sdl_wgi: true,
+            prefer_wgi: false,
+            xbox_mix: false,
+            grip_left: 1.0,
+            grip_right: 1.0,
+            grip_limit: 1.0,
             gamepad_index: -1,
             left_intensity: 0.75,
             right_intensity: 0.85,
@@ -48,8 +56,17 @@ enabled = true
 # Write verbose effect transitions to impulse_vi.log (useful for diagnostics)
 debug_log = false
 
-# Prefer Windows.Gaming.Input for SDL3 trigger motors. Restart the game after changing.
-sdl_wgi = true
+# Request the WGI trigger backend at game startup (GameSir G7 Pro).
+# Off by default. No change to driver settings outside this process.
+prefer_wgi = false
+
+# Stock VODKA 0.9.2 only. Skip the DualSense mixer for Xbox pads on startup.
+xbox_mix = false
+
+# SDL grip multipliers and peak ceiling (0..1). 1 preserves the game signal.
+grip_left = 1.00
+grip_right = 1.00
+grip_limit = 1.00
 
 # Scale for resistance-based DualSense effects (Feedback / Slope / Weapon), 0.0..=1.5
 resistance_scale = 0.75
@@ -129,14 +146,28 @@ pub fn parse_ini(text: &str) -> Config {
         let val = v.trim();
 
         match (section.as_str(), key.as_str()) {
+            ("general" | "", "xbox_mix") => {
+                if let Some(v) = parse_bool(val) {
+                    cfg.xbox_mix = v;
+                }
+            }
+            ("general" | "grips" | "", "grip_left" | "grip_right" | "grip_limit") => {
+                if let Some(v) = parse_f64_clamped(val, 0., 1.) {
+                    match key.as_str() {
+                        "grip_left" => cfg.grip_left = v,
+                        "grip_right" => cfg.grip_right = v,
+                        _ => cfg.grip_limit = v,
+                    }
+                }
+            }
             ("general", "enabled") | ("", "enabled") => {
                 if let Some(b) = parse_bool(val) {
                     cfg.enabled = b;
                 }
             }
-            ("general", "sdl_wgi") | ("", "sdl_wgi") => {
-                if let Some(value) = parse_bool(val) {
-                    cfg.sdl_wgi = value;
+            ("general", "prefer_wgi") | ("", "prefer_wgi") => {
+                if let Some(b) = parse_bool(val) {
+                    cfg.prefer_wgi = b;
                 }
             }
             ("general", "debug_log") | ("", "debug_log") => {
@@ -222,6 +253,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn independent_grips_and_opt_in_mix() {
+        let c = parse_ini("xbox_mix=yes\n[grips]\ngrip_left=-1\ngrip_right=2\ngrip_limit=0.43");
+        assert!(c.xbox_mix);
+        assert_eq!([c.grip_left, c.grip_right, c.grip_limit], [0., 1., 0.43]);
+        assert_eq!(parse_ini("grip_left=NaN"), Config::default());
+    }
+
+    #[test]
     fn bundled_profile_matches_new_install() {
         assert_eq!(parse_ini(DEFAULT_INI), Config::default());
         assert_eq!(
@@ -231,12 +270,23 @@ mod tests {
     }
 
     #[test]
+    fn legacy_driver_preferences_have_no_effect() {
+        for value in ["true", "1", "false"] {
+            let text = format!("[general]\nsdl_wgi = {value}\n");
+            assert_eq!(parse_ini(&text), Config::default());
+        }
+        assert!(!DEFAULT_INI.contains("sdl_wgi"));
+        assert!(!Config::default().prefer_wgi);
+        assert!(parse_ini("[general]\nprefer_wgi=true").prefer_wgi);
+        assert!(!parse_ini("prefer_wgi=invalid").prefer_wgi);
+    }
+
+    #[test]
     fn parses_custom_config_values() {
         let ini = "
         [general]
         enabled = false
         debug_log = 1
-        sdl_wgi = false
         resistance_scale = 0.8
         vibration_scale = 0.5
         [triggers]
@@ -253,7 +303,6 @@ mod tests {
         let cfg = parse_ini(ini);
         assert!(!cfg.enabled);
         assert!(cfg.debug_log);
-        assert!(!cfg.sdl_wgi);
         assert_eq!(cfg.gamepad_index, 2);
         assert!((cfg.resistance_scale - 0.8).abs() < 1e-9);
         assert!((cfg.vibration_scale - 0.5).abs() < 1e-9);

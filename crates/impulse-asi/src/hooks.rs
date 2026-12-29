@@ -130,6 +130,28 @@ pub fn snapshot_effects() -> PadTriggerEffects {
     SHARED_EFFECTS.lock().map(|g| *g).unwrap_or_default()
 }
 
+pub fn stock_092() -> bool {
+    unsafe {
+        let Ok(exe) = GetModuleHandleW(PCWSTR::null()) else {
+            return false;
+        };
+        let base = exe.0 as usize;
+        let Some(dos) = safe_read::<IMAGE_DOS_HEADER>(base) else {
+            return false;
+        };
+        let offset = dos.e_lfanew;
+        if !(64..=4096).contains(&offset) {
+            return false;
+        }
+        safe_read::<IMAGE_NT_HEADERS64>(base + dos.e_lfanew as usize).is_some_and(|nt| {
+            nt.Signature == 0x4550
+                && nt.FileHeader.TimeDateStamp == 0x6B2C1375
+                && nt.OptionalHeader.SizeOfImage == 0x053CF000
+                && nt.OptionalHeader.AddressOfEntryPoint == 0x00B0D450
+        })
+    }
+}
+
 unsafe fn is_valid_game_pe(base: usize) -> bool {
     let Some(dos) = safe_read::<IMAGE_DOS_HEADER>(base) else {
         return false;
@@ -150,7 +172,7 @@ unsafe fn is_valid_game_pe(base: usize) -> bool {
     let img_size = nt.OptionalHeader.SizeOfImage as usize;
     let ts = nt.FileHeader.TimeDateStamp;
     (img_size == GAME_IMAGE_SIZE && ts == GAME_COFF_TIMESTAMP)
-        || (img_size >= 0x0400_0000 && verify_pad_apply_build(base))
+        || (img_size >= PAD_APPLY_SLOT_RVA + size_of::<usize>() && verify_pad_apply_build(base))
 }
 
 pub fn find_game_base() -> Option<usize> {
@@ -371,7 +393,7 @@ pub fn install_pad_apply_hook(game_base: usize) -> Result<(), String> {
     unsafe {
         let slot_addr = game_base + PAD_APPLY_SLOT_RVA;
         let slot_ptr = slot_addr as *mut usize;
-        let current = slot_ptr.read_volatile();
+        let current = safe_read::<usize>(slot_addr).ok_or("Pad slot not readable")?;
         if current == 0 {
             return Err("Pad effect apply slot is null".to_string());
         }

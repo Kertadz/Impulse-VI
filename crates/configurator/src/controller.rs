@@ -21,14 +21,21 @@ pub struct Controllers {
     quit: unsafe extern "C" fn(),
 }
 
+pub fn installation() -> Option<(crate::port::Port, std::path::PathBuf, bool)> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let root = if dir.file_name()?.eq_ignore_ascii_case("mods") {
+        dir.parent()?
+    } else {
+        dir
+    };
+    let (port, dll) = crate::port::installed(root);
+    Some((port, dll, dir.join("xbox-grips-092.asi").is_file()))
+}
+
 impl Controllers {
     pub fn load() -> Option<Self> {
-        let exe = std::env::current_exe().ok()?;
-        let dir = exe.parent()?;
-        let mut dll = dir.join("SDL3.dll");
-        if !dll.is_file() && dir.file_name()?.eq_ignore_ascii_case("mods") {
-            dll = dir.parent()?.join("SDL3.dll");
-        }
+        let (_, dll, _) = installation()?;
         let api = Sdl::prepare_wgi(&dll).ok()?;
         unsafe {
             let module = GetModuleHandleW(windows::core::w!("SDL3.dll")).ok()?;
@@ -87,10 +94,18 @@ impl Controllers {
         }
     }
 
-    pub fn supported(&self) -> Vec<u32> {
-        (0..self.devices.len())
-            .filter_map(|i| self.api.select(i as i32))
+    pub fn available(&self) -> Vec<u32> {
+        self.devices
+            .iter()
+            .filter_map(|(id, _)| self.api.describe(*id).map(|_| *id))
             .collect()
+    }
+
+    pub fn description(&self, id: u32) -> String {
+        self.api
+            .describe(id)
+            .map(|(name, t, g)| format!("{name};{};{}", t as u8, g as u8))
+            .unwrap_or_default()
     }
 
     pub fn read(
@@ -98,13 +113,23 @@ impl Controllers {
         id: u32,
         output: &mut Output,
         levels: [f64; 2],
+        grips: bool,
     ) -> Result<[f64; 2], &'static str> {
         unsafe { (self.update)() };
         let mut position = [0.; 2];
-        self.api.update(id, output, |pull| {
-            position = pull;
-            levels
-        })?;
+        self.api.write_pair(
+            id,
+            output,
+            |pull| {
+                position = pull;
+                levels
+            },
+            if grips {
+                self.api.grips
+            } else {
+                self.api.rumble
+            },
+        )?;
         Ok(position)
     }
 }

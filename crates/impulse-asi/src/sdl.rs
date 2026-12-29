@@ -1,4 +1,4 @@
-//! Borrow the host's SDL3 gamepads. Only the trigger-specific output API is resolved.
+//! Borrow the host's SDL3 gamepads. Only addresses from that SDL module are used.
 use std::ffi::{c_char, c_void};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -11,7 +11,7 @@ use windows::Win32::System::LibraryLoader::{
 
 type Pad = *mut c_void;
 type Id = u32;
-type Rumble = unsafe extern "C" fn(Pad, u16, u16, u32) -> bool;
+pub type Rumble = unsafe extern "C" fn(Pad, u16, u16, u32) -> bool;
 const REFRESH: Duration = Duration::from_millis(32);
 const LEASE_MS: u32 = 80;
 
@@ -36,7 +36,10 @@ pub struct Sdl {
     properties: unsafe extern "C" fn(Pad) -> u32,
     boolean: unsafe extern "C" fn(u32, *const c_char, bool) -> bool,
     axis: unsafe extern "C" fn(Pad, i32) -> i16,
-    rumble: Rumble,
+    pub rumble: Rumble,
+    pub grips: Rumble,
+    pub pad_id: unsafe extern "C" fn(Pad) -> Id,
+    name: unsafe extern "C" fn(Pad) -> *const c_char,
 }
 
 // A borrowed SDL_Gamepad must never survive an unlock: the host can close it.
@@ -57,8 +60,8 @@ impl Sdl {
         }
     }
 
-    /// VODKA loads native mods before it opens its SDL gamepads. Select WGI in
-    /// that window so the host and this mod use the same four-channel driver.
+    /// Used only by the standalone preview or an explicit trigger-compatibility
+    /// request at startup. Never reinitialize the host's open controllers.
     pub fn prepare_wgi(path: &Path) -> Result<Self, &'static str> {
         if !path.is_absolute() {
             return Err("Expected an absolute path to the host SDL3.dll");
@@ -75,25 +78,52 @@ impl Sdl {
         let api = Self::bind(Module(handle)).ok_or("Host SDL3 lacks a required gamepad API")?;
         unsafe {
             type WasInit = unsafe extern "C" fn(u32) -> u32;
-            type Hint = unsafe extern "C" fn(*const c_char, *const c_char, i32) -> bool;
+            type Hint = unsafe extern "C" fn(*const c_char, *const c_char) -> bool;
             let was_init: WasInit = std::mem::transmute(
                 GetProcAddress(handle, windows::core::s!("SDL_WasInit"))
                     .ok_or("SDL_WasInit unavailable")?,
             );
             let set: Hint = std::mem::transmute(
-                GetProcAddress(handle, windows::core::s!("SDL_SetHintWithPriority"))
-                    .ok_or("SDL_SetHintWithPriority unavailable")?,
+                GetProcAddress(handle, windows::core::s!("SDL_SetHint"))
+                    .ok_or("SDL_SetHint unavailable")?,
+            );
+            type Get = unsafe extern "C" fn(*const c_char) -> *const c_char;
+            type Reset = unsafe extern "C" fn(*const c_char) -> bool;
+            let get: Get = std::mem::transmute(
+                GetProcAddress(handle, windows::core::s!("SDL_GetHint"))
+                    .ok_or("SDL_GetHint unavailable")?,
+            );
+            let reset: Reset = std::mem::transmute(
+                GetProcAddress(handle, windows::core::s!("SDL_ResetHint"))
+                    .ok_or("SDL_ResetHint unavailable")?,
             );
             const JOYSTICK: u32 = 0x0200;
-            const OVERRIDE: i32 = 2;
             if was_init(JOYSTICK) != 0 {
                 return Err("Host SDL gamepads already initialized, keeping existing input driver");
             }
-            if !set(c"SDL_JOYSTICK_WGI".as_ptr(), c"1".as_ptr(), OVERRIDE)
-                || !set(c"SDL_JOYSTICK_GAMEINPUT".as_ptr(), c"0".as_ptr(), OVERRIDE)
-                || !set(c"SDL_XINPUT_ENABLED".as_ptr(), c"0".as_ptr(), OVERRIDE)
-            {
-                return Err("SDL declined WGI hints");
+            let options = [
+                (c"SDL_JOYSTICK_WGI", c"1"),
+                (c"SDL_JOYSTICK_GAMEINPUT", c"0"),
+                (c"SDL_XINPUT_ENABLED", c"0"),
+            ];
+            // Respect existing preferences, including those from the environment.
+            // Check all three before writing so a conflict cannot leave a half-switch.
+            let mut missing = Vec::new();
+            for (key, value) in options {
+                let current = get(key.as_ptr());
+                if current.is_null() {
+                    missing.push((key, value));
+                } else if std::ffi::CStr::from_ptr(current) != value {
+                    return Err("Keeping the existing SDL input preference");
+                }
+            }
+            for (n, &(key, value)) in missing.iter().enumerate() {
+                if !set(key.as_ptr(), value.as_ptr()) {
+                    for (changed, _) in &missing[..n] {
+                        reset(changed.as_ptr());
+                    }
+                    return Err("SDL declined the optional trigger driver preference");
+                }
             }
         }
         Ok(api)
@@ -124,6 +154,12 @@ impl Sdl {
                 ),
                 axis: symbol!("SDL_GetGamepadAxis", unsafe extern "C" fn(Pad, i32) -> i16),
                 rumble: symbol!("SDL_RumbleGamepadTriggers", Rumble),
+                grips: symbol!("SDL_RumbleGamepad", Rumble),
+                pad_id: symbol!("SDL_GetGamepadID", unsafe extern "C" fn(Pad) -> Id),
+                name: symbol!(
+                    "SDL_GetGamepadName",
+                    unsafe extern "C" fn(Pad) -> *const c_char
+                ),
             })
         }
     }
@@ -134,6 +170,10 @@ impl Sdl {
     }
 
     pub fn select(&self, index: i32) -> Option<Id> {
+        self.choose(index, true)
+    }
+
+    pub fn choose(&self, index: i32, require_triggers: bool) -> Option<Id> {
         let _lock = self.lock();
         unsafe {
             let mut count = 0;
@@ -153,7 +193,12 @@ impl Sdl {
                 }
                 let props = (self.properties)(pad);
                 if props == 0
-                    || !(self.boolean)(props, c"SDL.joystick.cap.trigger_rumble".as_ptr(), false)
+                    || (require_triggers
+                        && !(self.boolean)(
+                            props,
+                            c"SDL.joystick.cap.trigger_rumble".as_ptr(),
+                            false,
+                        ))
                 {
                     continue;
                 }
@@ -168,6 +213,33 @@ impl Sdl {
         }
     }
 
+    pub fn describe(&self, id: Id) -> Option<(String, bool, bool)> {
+        let _lock = self.lock();
+        unsafe {
+            let pad = (self.lookup)(id);
+            if pad.is_null() || !(self.connected)(pad) {
+                return None;
+            }
+            let p = (self.properties)(pad);
+            let s = (self.name)(pad);
+            let name = if s.is_null() {
+                "Gamepad".into()
+            } else {
+                std::ffi::CStr::from_ptr(s)
+                    .to_string_lossy()
+                    .chars()
+                    .filter(|c| !c.is_control() && !":|;".contains(*c))
+                    .take(64)
+                    .collect()
+            };
+            Some((
+                name,
+                (self.boolean)(p, c"SDL.joystick.cap.trigger_rumble".as_ptr(), false),
+                (self.boolean)(p, c"SDL.joystick.cap.rumble".as_ptr(), false),
+            ))
+        }
+    }
+
     unsafe fn pulls(&self, pad: Pad) -> [f64; 2] {
         // SDL_GAMEPAD_AXIS_LEFT_TRIGGER and SDL_GAMEPAD_AXIS_RIGHT_TRIGGER.
         [4, 5].map(|axis| f64::from((self.axis)(pad, axis).max(0)) / f64::from(i16::MAX))
@@ -179,6 +251,16 @@ impl Sdl {
         output: &mut Output,
         evaluate: impl FnOnce([f64; 2]) -> [f64; 2],
     ) -> Result<(), &'static str> {
+        self.write_pair(id, output, evaluate, self.rumble)
+    }
+
+    pub fn write_pair(
+        &self,
+        id: Id,
+        output: &mut Output,
+        evaluate: impl FnOnce([f64; 2]) -> [f64; 2],
+        writer: Rumble,
+    ) -> Result<(), &'static str> {
         let _lock = self.lock();
         unsafe {
             let pad = (self.lookup)(id);
@@ -186,9 +268,7 @@ impl Sdl {
                 return Err("SDL gamepad disconnected");
             }
             let values = evaluate(self.pulls(pad));
-            output.send(values, Instant::now(), |lt, rt, ms| {
-                (self.rumble)(pad, lt, rt, ms)
-            })
+            output.send(values, Instant::now(), |lt, rt, ms| writer(pad, lt, rt, ms))
         }
     }
 }
@@ -222,7 +302,7 @@ impl Output {
         // Bound every nonzero command even if the worker exits between frames.
         let duration = if motors == [0, 0] { 0 } else { LEASE_MS };
         if !write(motors[0], motors[1], duration) {
-            return Err("SDL_RumbleGamepadTriggers failed");
+            return Err("SDL gamepad rumble command failed");
         }
         self.last = motors;
         self.sent_at = Some(now);

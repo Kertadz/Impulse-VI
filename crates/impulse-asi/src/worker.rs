@@ -10,12 +10,12 @@ use crate::hooks;
 use crate::logger;
 use crate::sdl::{Output, Sdl};
 use crate::storage::ModsDir;
+use crate::{filter, port::Port};
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn request_shutdown() {
     SHUTDOWN.store(true, Ordering::SeqCst);
-    hooks::wake_worker();
 }
 
 fn has_focus() -> bool {
@@ -36,46 +36,119 @@ struct Triggers {
 impl Triggers {
     fn stop(&mut self, sdl: &Sdl, id: u32) {
         if self.output.active() {
-            if let Err(err) = sdl.update(id, &mut self.output, |_| [0.0; 2]) {
-                logger::warn(err);
+            for _ in 0..2 {
+                if sdl.update(id, &mut self.output, |_| [0.0; 2]).is_ok() {
+                    break;
+                }
+                logger::warn("Trigger stop refused, lease expires within 80 ms");
             }
         }
+        filter::take_triggers(None);
         *self = Self::default();
     }
 }
 
 pub fn run_worker(dir: Option<ModsDir>) {
+    let Some(location) = dir.as_ref() else { return };
+    let port = Port::detect(&location.host);
+    if port == Port::Native {
+        return;
+    }
     let mut cfg = config::load_or_create(dir.as_ref());
+    let mix = cfg.enabled && cfg.xbox_mix && port == Port::Vodka && hooks::stock_092();
+    if mix {
+        // Only the current game launch. Do this before SDL or any scanning.
+        std::env::set_var("LARP_DS_HAPTICS", "0");
+    }
     logger::configure(dir.as_ref(), cfg.debug_log);
     logger::always(&format!(
         "Impulse VI v{} starting",
         env!("CARGO_PKG_VERSION")
     ));
+    logger::always(&format!("Port={} Xbox mix requested={mix}", port.label()));
 
-    // Configure SDL before waiting for the game image. By the time a trigger
-    // effect arrives the host has already selected and opened its input driver.
+    // Never infer a driver override from a legacy sdl_wgi key. The optional
+    // preference is local to this game process and only runs before SDL input.
     let mut api = None;
-    if cfg.enabled && cfg.sdl_wgi {
+    if cfg.enabled && cfg.prefer_wgi {
         if let Some(dir) = &dir {
             match Sdl::prepare_wgi(&dir.host_sdl()) {
                 Ok(sdl) => {
                     api = Some(sdl);
-                    logger::always("SDL3 WGI driver requested before joystick initialization");
+                    logger::always("Requested SDL3 WGI trigger compatibility for this launch");
                 }
-                Err(err) => logger::warn(err),
+                Err(e) => logger::warn(e),
             }
         }
+    }
+    if cfg.enabled && api.is_none() {
+        api = Sdl::from_host();
     }
 
     logger::info("Scanning for game_scarlett_master.exe...");
 
-    // Wait for `game_scarlett_master.exe` to map and for VODKA's own pad-apply hook to settle.
+    // Wait until the game has initialized the controller pipeline.
     let mut game_base_opt: Option<usize> = None;
     let mut first_seen_at: Option<Instant> = None;
     let mut last_wait_log = Instant::now();
 
+    let mut routing = filter::Routing::default();
+    let mut last_attempt = None;
+    let mut next_probe = Instant::now();
+    let mut next_config = Instant::now() + Duration::from_secs(1);
+    let mut last_device = None;
+    let mut waiting_for_pad = false;
     while !SHUTDOWN.load(Ordering::Acquire) {
-        if game_base_opt.is_none() {
+        if Instant::now() >= next_config {
+            cfg = config::load_or_create(dir.as_ref());
+            logger::configure(dir.as_ref(), cfg.debug_log);
+            if cfg.enabled && api.is_none() {
+                api = Sdl::from_host();
+            }
+            next_config = Instant::now() + Duration::from_secs(1);
+        }
+        if let Some(sdl) = api.as_mut().filter(|_| cfg.enabled) {
+            let selected = sdl.select(cfg.gamepad_index);
+            let body = selected.or_else(|| sdl.choose(cfg.gamepad_index, false));
+            filter::select_grips(body, &cfg);
+            if last_device != body {
+                last_device = body;
+                if let Some((name, t, g)) = body.and_then(|id| sdl.describe(id)) {
+                    logger::always(&format!("Controller {name} triggers={t} grips={g}"));
+                } else {
+                    logger::info("Controller disconnected");
+                }
+            }
+            let limited = cfg.grip_left < 1. || cfg.grip_right < 1. || cfg.grip_limit < 1.;
+            if body.is_some()
+                && (!routing.triggers || (limited && !routing.grips))
+                && last_attempt.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(5))
+            {
+                routing.enable(sdl, limited);
+                last_attempt = Some(Instant::now());
+            }
+        } else {
+            filter::select_grips(None, &cfg);
+        }
+        // A disabled plugin, or a pad with only grip rumble, needs no hook.
+        if !cfg.enabled
+            || (!routing.triggers && !matches!(port, Port::Vodka | Port::Tequila | Port::Suspect))
+            || api
+                .as_ref()
+                .and_then(|s| s.select(cfg.gamepad_index))
+                .is_none()
+        {
+            if !waiting_for_pad && cfg.enabled {
+                logger::info("Waiting for SDL3 trigger support or exclusive trigger routing");
+            }
+            waiting_for_pad = cfg.enabled;
+            hooks::wait_for_event(Duration::from_secs(1));
+            continue;
+        }
+
+        waiting_for_pad = false;
+        if game_base_opt.is_none() && Instant::now() >= next_probe {
+            next_probe = Instant::now() + Duration::from_secs(2);
             if let Some(base) = hooks::find_game_base() {
                 logger::always(&format!("Located game_scarlett_master.exe @ 0x{base:X}"));
                 game_base_opt = Some(base);
@@ -97,6 +170,11 @@ pub fn run_worker(dir: Option<ModsDir>) {
                 ));
                 if let Err(e) = hooks::install_pad_apply_hook(base) {
                     logger::warn(&format!("Failed to install pad apply hook: {e}"));
+                    hooks::wait_for_event(Duration::from_secs(2));
+                    cfg = config::load_or_create(dir.as_ref());
+                    game_base_opt = None;
+                    first_seen_at = None;
+                    continue;
                 }
                 break;
             }
@@ -124,6 +202,22 @@ pub fn run_worker(dir: Option<ModsDir>) {
                 }
                 next_scan = now;
                 last_tick = None;
+            }
+            if let Some(sdl) = api.as_mut() {
+                let limited = next.grip_left < 1. || next.grip_right < 1. || next.grip_limit < 1.;
+                if next.enabled
+                    && limited
+                    && !routing.grips
+                    && last_attempt.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(5))
+                {
+                    routing.enable(sdl, true);
+                    last_attempt = Some(now);
+                }
+                let body = active
+                    .filter(|id| sdl.describe(*id).is_some())
+                    .or_else(|| sdl.select(next.gamepad_index))
+                    .or_else(|| sdl.choose(next.gamepad_index, false));
+                filter::select_grips(body, &next);
             }
             cfg = next;
             last_cfg_reload = now;
@@ -155,6 +249,7 @@ pub fn run_worker(dir: Option<ModsDir>) {
             if let Some(sdl) = &api {
                 active = sdl.select(cfg.gamepad_index);
                 if let Some(id) = active {
+                    filter::select_grips(Some(id), &cfg);
                     logger::always(&format!("SDL3 trigger output ready, gamepad ID {id}"));
                 } else {
                     logger::info("Waiting for an open SDL gamepad with trigger rumble");
@@ -171,6 +266,10 @@ pub fn run_worker(dir: Option<ModsDir>) {
             triggers.left.sync_epoch(effects.left_epoch);
             triggers.right.sync_epoch(effects.right_epoch);
             let result = sdl.update(id, &mut triggers.output, |[lt, rt]| {
+                // Pass through native effects while the player's triggers are at rest.
+                filter::take_triggers(
+                    (lt > cfg.rest_deadzone || rt > cfg.rest_deadzone).then_some(id),
+                );
                 [
                     triggers
                         .left

@@ -26,6 +26,7 @@ fn module_path(module: Option<HMODULE>) -> Option<PathBuf> {
 
 pub struct ModsDir {
     path: PathBuf,
+    pub host: PathBuf,
     // Keep the directory from being renamed or replaced while the worker uses it.
     _directory: File,
 }
@@ -38,16 +39,32 @@ impl ModsDir {
     }
 
     pub fn host_sdl(&self) -> PathBuf {
-        self.path.with_file_name("SDL3.dll")
+        self.host.with_file_name("SDL3.dll")
     }
 
     fn open(host: &Path, plugin: &Path) -> io::Result<Self> {
-        let root = host
-            .parent()
+        let default = crate::port::game_root(host)
             .filter(|p| p.is_absolute())
             .ok_or(io::ErrorKind::InvalidInput)?;
-        let path = root.join("mods");
         let parent = plugin.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let local = host.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let bin = local
+            .file_name()
+            .is_some_and(|d| d.eq_ignore_ascii_case("bin") || d.eq_ignore_ascii_case("UltraCore"));
+        let root = [
+            Some(default),
+            Some(local),
+            if bin { local.parent() } else { None },
+        ]
+        .into_iter()
+        .flatten()
+        .find(|root| {
+            parent
+                .parent()
+                .is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(root.as_os_str()))
+        })
+        .ok_or(io::ErrorKind::InvalidInput)?;
+        let path = root.join("mods");
         let valid = [path.as_path(), &root.join("plugins")]
             .iter()
             .any(|dir| parent.as_os_str().eq_ignore_ascii_case(dir.as_os_str()));
@@ -65,6 +82,7 @@ impl ModsDir {
         }
         Ok(Self {
             path,
+            host: host.to_owned(),
             _directory: directory,
         })
     }
@@ -135,6 +153,13 @@ mod tests {
         assert!(ModsDir::open(&host, &plugin).is_err());
         assert!(!mods.exists());
         fs::create_dir(&mods).unwrap();
+        let suspect = root.join("versions/v3.1.0/suspect-classic.exe");
+        assert_eq!(
+            ModsDir::open(&suspect, &plugin).unwrap().host_sdl(),
+            suspect.with_file_name("SDL3.dll")
+        );
+        assert!(ModsDir::open(&root.join("bin/larp.exe"), &plugin).is_ok());
+        assert!(ModsDir::open(&root.join("random/game.exe"), &plugin).is_err());
         assert!(ModsDir::open(&host, &root.join("impulse_vi.asi")).is_err());
         assert!(ModsDir::open(&host, Path::new("mods/impulse_vi.asi")).is_err());
         let dir = ModsDir::open(&host, &plugin).unwrap();

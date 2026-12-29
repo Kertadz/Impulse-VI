@@ -1,53 +1,56 @@
 mod config;
 mod effects;
+mod filter;
 mod hooks;
 mod logger;
+mod port;
 mod sdl;
 mod storage;
+#[cfg(test)]
+mod virtual_test;
 mod worker;
 
 use std::ffi::c_void;
-use std::sync::Mutex;
-use std::thread::{self, JoinHandle};
+use std::thread;
 
 use windows::core::BOOL;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::DisableThreadLibraryCalls;
 use windows::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
 
-static WORKER_HANDLE: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
-
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(
     hmodule: HMODULE,
     reason: u32,
-    reserved: *mut c_void,
+    _reserved: *mut c_void,
 ) -> BOOL {
     match reason {
         DLL_PROCESS_ATTACH => {
             let _ = DisableThreadLibraryCalls(hmodule);
             let module_id = hmodule.0 as usize;
-            if let Ok(handle) = thread::Builder::new()
-                .name("impulse-vi-worker".to_string())
-                .spawn(move || worker::run_worker(storage::ModsDir::locate(module_id)))
+            // Lifetime is the game session. Never wait on a thread or mutex
+            // from DllMain while the Windows loader lock is held.
+            use windows::Win32::System::LibraryLoader::{
+                GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                GET_MODULE_HANDLE_EX_FLAG_PIN,
+            };
+            let mut pinned = HMODULE::default();
+            if GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                windows::core::PCWSTR(module_id as *const u16),
+                &mut pinned,
+            )
+            .is_err()
             {
-                if let Ok(mut guard) = WORKER_HANDLE.lock() {
-                    *guard = Some(handle);
-                }
+                return BOOL(0);
             }
-            BOOL(1)
+            let started = thread::Builder::new()
+                .name("impulse-vi-worker".to_string())
+                .spawn(move || worker::run_worker(storage::ModsDir::locate(module_id)));
+            BOOL(started.is_ok() as i32)
         }
         DLL_PROCESS_DETACH => {
             worker::request_shutdown();
-            // Only join the worker thread on explicit FreeLibrary (reserved == NULL);
-            // during process termination (reserved != NULL), joining under the loader lock can deadlock.
-            if reserved.is_null() {
-                if let Ok(mut guard) = WORKER_HANDLE.lock() {
-                    if let Some(handle) = guard.take() {
-                        let _ = handle.join();
-                    }
-                }
-            }
             BOOL(1)
         }
         _ => BOOL(1),

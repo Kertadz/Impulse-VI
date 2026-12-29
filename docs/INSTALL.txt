@@ -1,46 +1,37 @@
-Impulse VI | SDL3 trigger build - Installation & Quick Guide
-============================================
+Impulse VI 1.3.0 | Windows x64
 
-1. Make sure your Xbox controller is running in GIP / Xbox One mode:
-   - Official Xbox One / Series controllers work out of the box over USB or Xbox Wireless Adapter.
-   - On GameSir G7 Pro (and similar 1000 Hz controllers), switch Polling Rate to 250 Hz or 500 Hz
-     in GameSir Nexus so Windows sees "Xbox One Game Controller" instead of "Xbox 360 Controller".
+РУССКИЙ
+1. Закрой игру. Сохрани предыдущие файлы. Переименуй отдельный
+   xbox-grips-092.asi в xbox-grips-092.asi.off, если он есть.
+2. Скопируй файлы из mods в папку mods порта. Для Suspect Classic
+   используй %LOCALAPPDATA%\Suspect\mods, для VODKA, Continued и
+   Tequila используй mods рядом с EXE. Не заменяй SDL3.dll.
+3. Открой impulse-vi-configurator.exe. Проверь LT, RT и обе ручки
+   по отдельности. Нажми «Сохранить в mods». На G7 Pro при необходимости
+   включи WGI, сохрани и перезапусти игру. Тест использует WGI отдельно.
+4. 100% на трёх ползунках ручек сохраняет исходный сигнал. Лимит 0%
+   отключает сигнал ручек в SDL3 при включённом моде. Профили меняют
+   настройки всех моторов. Не включай xbox_mix с DualSense.
+5. Для диагностики включи журнал до запуска. Проверь impulse_vi.log
+   в mods. Ищи имя порта, модель, triggers=true, SDL3 grip filter ready
+   при выбранном ограничении и SDL3 trigger output ready при эффекте.
+   Отдельные программы и порты, которые не загружают ASI или отправляют
+   команды в обход SDL3, не поддерживаются. В Suspect Native работает
+   собственная реализация. Для обновления или отката закрой игру.
 
-2. Optional hardware check before launching the game:
-   Run tools\impulse-vi-trigger-test.exe while keeping focus on the test window.
-   Confirm LT, RT, and LT+RT vibrate independently with body motors off.
-   The standalone test may use WGI. The ASI requires the game's SDL3 trigger channel.
-
-3. Copy impulse_vi.asi, impulse-vi-configurator.exe and impulse_vi.ini into VODKA\mods\.
-   The mod uses the existing mods folder for all settings and diagnostics.
-   If the folder is unavailable it uses built-in defaults in memory.
-
-4. Configure the triggers:
-   Run mods\impulse-vi-configurator.exe. Open your existing
-   mods\impulse_vi.ini before making edits. Adjust LT and RT individually
-   or link them. G7 Pro Strong starts at 115% LT and 120% RT.
-   Test LT, RT or Both with the game closed. Close the pulse window to stop.
-   Choose Test by squeezing a trigger for a 30-second physical input test.
-   Click Save to mods and select VODKA\mods. If direct saving is unavailable,
-   copy the INI preview into mods\impulse_vi.ini. The mod reloads it in about
-   a second. Changing sdl_wgi requires restarting the game.
-
-5. Logging is off by default. For diagnostics, set debug_log = true before launch.
-   Check VODKA\mods\impulse_vi.log.
-   It logs:
-   - Located game_scarlett_master.exe
-   - Hooked pad apply slot
-   - SDL3 trigger output ready (when the first effect arrives)
-   - L2/R2 trigger effect transitions (when debug_log = true)
-
-   The mod uses only the host's SDL3 trigger API. Grip rumble belongs to the game.
-   For G7 Pro use sdl_wgi = true. Restart the game after changing this driver setting.
-   Enable SDL3 in VODKA. If your pad lacks trigger rumble, the mod waits.
-   Set gamepad_index = -1 for automatic selection or use the SDL3 list index.
-   For an A/B check, set enabled = false, then true in the INI while playing.
-   Compare the same road or collision with both values. No restart is needed.
-
-6. Uninstall:
-   Close the configurator. Remove impulse-vi-configurator.exe, the Impulse-VI.WebView2
-   folder and WebView2Loader.dll if included with the EXE from mods.
-   Remove impulse_vi.asi, impulse_vi.ini and the optional impulse_vi.log from mods.
+ENGLISH
+1. Close the game and back up existing files. Disable a separate
+   xbox-grips-092.asi by renaming it to xbox-grips-092.asi.off.
+2. Copy the files in mods to the host's mods directory. For Suspect Classic
+   use %LOCALAPPDATA%\Suspect\mods. For VODKA, Continued and Tequila
+   use mods next to the executable. Leave the original SDL3.dll in place.
+3. Launch impulse-vi-configurator.exe. Test each motor and save. For G7 Pro
+   try WGI and restart if the game is silent. Preview uses WGI independently.
+4. Keep all grip sliders at 100% for the native signal. A limit of 0% mutes
+   SDL3 grips with the mod enabled. Profiles affect all four motors.
+   Leave xbox_mix off for DualSense.
+5. Enable logging before starting the game. In mods\impulse_vi.log check
+   the port, pad, triggers=true, SDL3 grip filter ready when limiting grips
+   and SDL3 trigger output ready during an effect. Ports without ASI support
+   or with output bypassing SDL3 are outside the filter. Suspect Native uses
+   its own trigger implementation. Close the game to update or roll back.

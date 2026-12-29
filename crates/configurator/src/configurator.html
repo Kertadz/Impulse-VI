@@ -207,6 +207,16 @@ dialog .bar{justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:23px}
  .tester p,.testDevice{font-size:13px}
 }
 
+.grip-panel{margin-top:20px}
+.switch-row[hidden]{display:none}
+#grips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px}
+#grips .field{margin:16px 0 0;padding:0;border:none}
+#grips .field p{min-height:39px}
+#gripTests{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+#gripTests .try{--tint:#f0f4fa}
+#portNote{font-size:13px;color:var(--secondary);line-height:1.55;grid-column:1/-1;overflow-wrap:anywhere}
+#triggerStatus{overflow-wrap:anywhere}
+@media(max-width:800px){#grips{grid-template-columns:1fr;gap:6px}#grips .field p{min-height:0}.grip-panel{margin-top:14px}}
 </style>
 </head>
 <body>
@@ -252,11 +262,22 @@ dialog .bar{justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:23px}
         <span id="pullLevel" hidden></span>
         <button type="button" id="byPull" hidden data-text="byPull"></button>
       </div>
+      <div id="portNote"></div>
     </section>
     <div class="presets">
       <span><i data-icon="tune"></i><span data-text="profile"></span></span>
       <div class="preset-list" id="presets"></div>
       <button id="undo" class="ghost"><i data-icon="undo"></i><span data-text="undo"></span></button>
+      <button id="defaults" class="ghost" data-text="defaults"></button>
+    </div>
+  </section>
+  <section class="card block grip-panel">
+    <h2><i data-icon="pad"></i><span data-text="handles"></span></h2>
+    <div id="grips"></div>
+    <div id="gripTests">
+      <button class="try" id="testGL" data-test="gl"><span class="play"></span><span data-text="gl"></span><small id="powerGL"></small></button>
+      <button class="try" id="testGR" data-test="gr"><span class="play"></span><span data-text="gr"></span><small id="powerGR"></small></button>
+      <span class="muted" data-text="gripHint"></span>
     </div>
   </section>
   <div class="grid">
@@ -293,28 +314,28 @@ dialog .bar{justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:23px}
 "use strict";
 const PRESETS = {
       default: {
-        enabled: true, debug_log: false, sdl_wgi: true, gamepad_index: -1,
+        enabled: true, debug_log: false, prefer_wgi: false, gamepad_index: -1,
         left_intensity: 0.75, right_intensity: 0.85,
         resistance_scale: 0.75, vibration_scale: 0.80,
         erm_floor: 0.22, curve_exponent: 1.10,
         weapon_pulse_ms: 80, bite_pulse_ms: 40, rest_deadzone: 0.04
       },
       punchy: {
-        enabled: true, debug_log: false, sdl_wgi: true, gamepad_index: -1,
+        enabled: true, debug_log: false, prefer_wgi: false, gamepad_index: -1,
         left_intensity: 1.15, right_intensity: 1.20,
         resistance_scale: 1.10, vibration_scale: 1.15,
         erm_floor: 0.34, curve_exponent: 0.75,
         weapon_pulse_ms: 115, bite_pulse_ms: 65, rest_deadzone: 0.03
       },
       xbox: {
-        enabled: true, debug_log: false, sdl_wgi: true, gamepad_index: -1,
+        enabled: true, debug_log: false, prefer_wgi: false, gamepad_index: -1,
         left_intensity: 1.00, right_intensity: 1.00,
         resistance_scale: 0.80, vibration_scale: 1.00,
         erm_floor: 0.20, curve_exponent: 1.00,
         weapon_pulse_ms: 80, bite_pulse_ms: 45, rest_deadzone: 0.03
       },
       subtle: {
-        enabled: true, debug_log: false, sdl_wgi: true, gamepad_index: -1,
+        enabled: true, debug_log: false, prefer_wgi: false, gamepad_index: -1,
         left_intensity: 0.80, right_intensity: 0.85,
         resistance_scale: 0.65, vibration_scale: 0.80,
         erm_floor: 0.18, curve_exponent: 1.15,
@@ -323,15 +344,22 @@ const PRESETS = {
     };
 
     const KEYS = [
-      "enabled", "debug_log", "sdl_wgi", "gamepad_index",
+      "enabled", "debug_log", "prefer_wgi", "gamepad_index",
       "left_intensity", "right_intensity",
       "resistance_scale", "vibration_scale",
       "erm_floor", "curve_exponent",
-      "weapon_pulse_ms", "bite_pulse_ms", "rest_deadzone"
+      "weapon_pulse_ms", "bite_pulse_ms", "rest_deadzone",
+      "xbox_mix","grip_left","grip_right","grip_limit"
     ];
 
-// Preserve the user's driver, diagnostics, slot and master switch across profiles.
-const presets = {...PRESETS, punchy: {...PRESETS.punchy, rest_deadzone: 0.04}};
+// Keep input mode, diagnostics, slot and master switch across profiles.
+for(const p of Object.values(PRESETS)) Object.assign(p,{xbox_mix:false,grip_left:1,grip_right:1,grip_limit:1});
+const presets = {...PRESETS,
+  subtle:{...PRESETS.subtle,grip_left:.60,grip_right:.60,grip_limit:.48},
+  xbox:{...PRESETS.xbox,grip_left:.90,grip_right:.90,grip_limit:.85},
+  punchy:{...PRESETS.punchy,rest_deadzone:.04,weapon_pulse_ms:85,grip_limit:.78},
+  sport:{...PRESETS.xbox,left_intensity:1.1,right_intensity:1.18,weapon_pulse_ms:55,bite_pulse_ms:30,grip_limit:.72}
+};
 const $ = id => document.getElementById(id);
 const en = new URLSearchParams(location.search).get('lang') === 'en';
 let lang = en ? 'en' : 'ru';
@@ -355,6 +383,12 @@ function icon(id) {
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML = icon(el.dataset.icon));
 
 const labels = {
+  handles:['Вибрация в ручках','Grip vibration'],
+  gl:['Левая ручка','Left grip'],gr:['Правая ручка','Right grip'],
+  gripHint:['Тест на половине входного сигнала с учётом лимита.','Tests use half input strength with the peak limit applied.'],
+  stock:['Штатная вибрация Xbox в VODKA 0.9.2','Xbox rumble in stock VODKA 0.9.2'],
+  stockHelp:['Отключает микшер DualSense только в этой версии. Нужен перезапуск.','Skips the DualSense mixer on this build only. Restart to apply.'],
+  defaults:['По умолчанию','Defaults'],sport:['Спорт','Sport'],
   tryTitle:['Тест курков','Test triggers'],
   tryHint:['3 импульса · Закрой окно, чтобы остановить','3 pulses · Close the test window to stop'],
   byPull:['Тест нажатием курка','Test by squeezing a trigger'],
@@ -367,19 +401,21 @@ const labels = {
   starting:['Проверяю геймпад…','Checking controller…'],
 
   title:['Сила вибрации','Trigger vibration'],
-  sub:['100% — базовая сила курка. До 150% можно усилить слабые эффекты. Вибрацией ручек управляет игра.','100% is the base strength. Boost light effects up to 150%. The game controls grip rumble.'],
+  sub:['100% сохраняет исходную силу. Лимит ручек смягчает сильные удары.','100% keeps the original strength. The grip limit softens strong impacts.'],
   load:['Открыть INI','Open INI'],save:['Сохранить в mods','Save to mods'],
   lt:['Левый курок','Left trigger'],rt:['Правый курок','Right trigger'],
   pair:['Связать курки','Link triggers'],paired:['Курки связаны','Triggers linked'],
-  profile:['Профиль','Profile'],default:['Плавный','Smooth'],punchy:['G7 Pro · Усиленный','G7 Pro · Strong'],
-  xbox:['Xbox','Xbox'],subtle:['Деликатный','Subtle'],undo:['Сбросить','Reset'],
+  profile:['Профиль','Profile'],default:['Плавный','Smooth'],punchy:['GameSir G7 Pro','GameSir G7 Pro'],
+  xbox:['Реализм','Realism'],subtle:['Комфорт','Comfort'],undo:['Отменить','Undo'],
   effects:['Сила эффектов','Effect strength'],curve:['Отклик курков','Trigger response'],
   hold:['Удержание','Steady hold'],shot:['Выстрел','Shot'],rhythm:['Вибрация','Vibration'],
   tune:['Тонкая настройка','Fine tuning'],system:['Геймпад и диагностика','Gamepad & diagnostics'],
   preview:['Просмотр impulse_vi.ini','Preview impulse_vi.ini'],
   paste:['Вставь текст в VODKA\\mods\\impulse_vi.ini','Paste into VODKA\\mods\\impulse_vi.ini'],
   copy:['Копировать','Copy'],cancel:['Отмена','Cancel'],
-  reload:['Мод перечитывает INI раз в секунду. Смена драйвера требует перезапуска игры.','INI reloads every second. Restart the game after changing drivers.'],
+  reload:['Сила курков обновляется раз в секунду. После смены режима WGI перезапусти игру.','Trigger settings reload every second. Restart the game after switching WGI.'],
+  compat:['Поддержка курков через WGI','WGI trigger support'],
+  compatHelp:['Для G7 Pro, если в игре молчат LT и RT. Меняет режим SDL3 на время игры. Нужен перезапуск.','For G7 Pro if LT and RT are silent. Changes SDL3 input for this game session. Restart the game.'],
   ready:['Открой свой INI или выбери профиль.','Open your INI or choose a preset.'],
   changed:['Есть несохранённые изменения','Unsaved changes'],
   loaded:['Настройки загружены','Settings loaded'],saved:['Сохранено в mods','Saved to mods'],
@@ -389,24 +425,25 @@ const labels = {
   invalid:['В файле нет настроек Impulse VI.','No Impulse VI settings found in this file.'],
   denied:['Не удалось открыть файл. Проверь доступ и повтори.','Could not open the file. Check access and try again.'],
   slot:['Геймпад','Gamepad'],auto:['Автовыбор','Automatic'],
-  driver:['Режим Windows.Gaming.Input','Windows.Gaming.Input mode'],
-  driverHelp:['Для курков G7 Pro. После смены режима перезапусти игру.','For G7 Pro triggers. Restart the game after changing this setting.'],
   diag:['Журнал диагностики','Diagnostic log'],diagHelp:['Записывает события в mods/impulse_vi.log.','Writes events to mods/impulse_vi.log.'],
-  on:['Вибрация включена','Vibration on'],off:['Вибрация выключена','Vibration off'],
-  muted:['Вибрация отключена. Включи её перед сохранением, чтобы ощущать эффекты.','Vibration is off. Enable it before saving to feel effects.'],
-  switch:['Выключить вибрацию курков','Toggle trigger vibration'],
+  on:['Мод включён','Mod on'],off:['Мод выключен','Mod off'],
+  muted:['Мод выключен. Игра сама управляет вибрацией.','Mod disabled. The game controls vibration.'],
+  switch:['Включить или выключить мод','Toggle the mod'],
   overwrite:['Заменить настройки?','Replace settings?'],
   proceed:['Заменить','Replace'],
   replaceFile:['В mods уже есть impulse_vi.ini. Открой его перед настройкой, если хочешь сохранить свои значения.','This mods folder already contains impulse_vi.ini. Open it first to keep your existing settings.'],
-  modified:['Файл изменился после открытия. При замене твои текущие значения перезапишут эти изменения.','The file has changed since it was opened. Replacing it will overwrite those changes.'],
+  modified:['Файл изменился. Открой INI заново, чтобы сохранить внешние правки.','The file changed. Reopen the INI to keep external edits.'],
   discard:['Открыть другой INI и сбросить несохранённые правки?','Open another INI and discard unsaved edits?'],
   replaceInvalid:['В выбранной папке уже есть INI другого формата. Выбери папку мода.','An unrecognized INI already exists here. Choose the mod folder.'],
   ms:['мс','ms']
 };
 const tr = k => labels[k][lang === 'ru' ? 0 : 1];
 const left = "left_intensity", right = "right_intensity";
-const bools = ['enabled','debug_log','sdl_wgi'];
+const bools = ['enabled','debug_log','prefer_wgi','xbox_mix'];
 const fields = {
+  grip_left:[0,100,1,'%','Левая ручка','Left grip','Низкие частоты. 0% отключает этот мотор.','Low frequencies. 0% mutes this motor.'],
+  grip_right:[0,100,1,'%','Правая ручка','Right grip','Высокие частоты. 0% отключает этот мотор.','High frequencies. 0% mutes this motor.'],
+  grip_limit:[0,100,1,'%','Предел силы','Peak limit','Ограничивает пики обоих моторов после регулировки.','Caps both motors after scaling.'],
   resistance_scale: [0,150,1,'%', 'Сопротивление','Resistance','Сила вибрации при удержании курка и перед выстрелом.','Vibration while holding a trigger or taking up the slack.'],
   vibration_scale: [0,150,1,'%', 'Ритмичная вибрация','Rhythmic vibration','Сила повторяющихся импульсов, например при езде.','Strength of repeated pulses, for example while driving.'],
   weapon_pulse_ms: [25,200,1,'ms','Длительность отдачи','Shot duration','Чем дольше импульс, тем заметнее отдача выстрела.','A longer pulse makes the shot kick more noticeable.'],
@@ -423,11 +460,11 @@ for(const [k,[min,max]] of Object.entries(fields)){
 }
 const clamp=(x,min=0,max=1)=>Math.min(max,Math.max(min,x));
 const percent=v=>Math.round(v*100);
-const profiles=['subtle','default','punchy','xbox'];
+const profiles=['subtle','xbox','sport','punchy'];
 const feel=[left,right,...Object.keys(fields)];
-const initial={...presets.punchy};
+const initial={...presets.default};
 let state={...initial}, baseline={...initial}, original='', langState='ready', linked=false;
-let folder=null, baseText=null, working=false;
+let folder=null, baseText=null, working=false, localProfile=false, pending=null;
 const dirty=()=>KEYS.some(k=>state[k]!==baseline[k]);
 const mode=$('mode');
 
@@ -458,14 +495,14 @@ for(const name of profiles){
   $('presets').append(button);
 }
 for(const [key,[min,max,step]] of Object.entries(fields)){
-  const section = ['resistance_scale','vibration_scale','weapon_pulse_ms'].includes(key)?'effects':'tuning';
+  const section = key.startsWith('grip_')?'grips':['resistance_scale','vibration_scale','weapon_pulse_ms'].includes(key)?'effects':'tuning';
   $(section).insertAdjacentHTML('beforeend',`<div class="field">
     <div class="row"><label for="${key}" id="label_${key}"></label><output for="${key}" id="val_${key}"></output></div>
     <p id="hint_${key}"></p>
     <input type="range" min="${min}" max="${max}" step="${step}" id="${key}" aria-describedby="hint_${key}">
     </div>`);
 }
-for(const [key,label,help] of [['sdl_wgi','driver','driverHelp'],['debug_log','diag','diagHelp']]){
+for(const [key,label,help] of [['prefer_wgi','compat','compatHelp'],['xbox_mix','stock','stockHelp'],['debug_log','diag','diagHelp']]){
   $('system').insertAdjacentHTML('beforeend',`<label class="row switch-row"><span class="switch-text"><span data-text="${label}"></span><p data-text="${help}"></p></span><input type="checkbox" id="${key}"></label>`);
 }
 $('system').insertAdjacentHTML('beforeend','<div class="row field"><label for="gamepad_index" data-text="slot"></label><select id="gamepad_index"></select></div>');
@@ -581,7 +618,7 @@ function drawCurve(){
 
 // Accept the same sections and value ranges as the ASI. Keep extra INI
 // keys, inline comments and the original line endings when editing a file.
-const sections={general:KEYS.slice(0,3).concat(KEYS.slice(6,8)),triggers:KEYS.slice(3,6),tuning:KEYS.slice(8)};
+const sections={general:KEYS.slice(0,3).concat(KEYS.slice(6,8),'xbox_mix'),triggers:KEYS.slice(3,6),tuning:KEYS.slice(8,13),grips:KEYS.slice(14)};
 function scan(text, visit) {
   let section='';
   return text.split(/\r?\n/).map(raw=>{
@@ -623,7 +660,7 @@ function serialize(st,source=''){
     const v=st[k];
     return typeof v!=='number'||integers.has(k)?String(v):String(Number(v.toFixed(2)))===String(v)?v.toFixed(2):String(v);
   }
-  const lines=source ? scan(source,k=>{seen.add(k);return format(k)}) : ['# Impulse VI'];
+  const lines=source ? scan(source.replace(/^[ \t]*sdl_wgi[ \t]*=.*(?:\n|$)/gmi,''),k=>{seen.add(k);return format(k)}) : ['# Impulse VI'];
   while(lines.at(-1)==='')lines.pop();
   for(const [section,keys] of Object.entries(sections)){
     const missing=keys.filter(k=>!seen.has(k));
@@ -649,8 +686,9 @@ function report(key){
   setStatus(key,'warn');
   $('status').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
-function importIni(raw) {
+function importIni(raw,local=false) {
   const parsed=parseIni(raw);
+  localProfile=local;
   state={...parsed};baseline=parsed;original=raw;baseText=raw;
   linked=false;folder=null;
   refresh();
@@ -678,6 +716,14 @@ function manualSave(){
 }
 async function save(){
   if(working) return;
+  if(localProfile){
+    const text=serialize(state,original);
+    working=true;
+    $('save').disabled=true;
+    pending={snapshot:{...state},text};
+    window.chrome.webview.postMessage('save:'+text);
+    return;
+  }
   if(!window.showDirectoryPicker) return manualSave();
   working=true;
   $('save').disabled=true;
@@ -733,6 +779,7 @@ $('copy').onclick=async()=>{
   }catch{manualSave();}
 };
 $('undo').onclick=()=>{state={...baseline};linked=false;refresh();};
+$('defaults').onclick=()=>{state={...presets.default};linked=false;refresh();};
 $('pair').onclick=()=>{linked=!linked;refresh();};
 mode.onchange=drawCurve;
 $('ru').onclick=()=>translate('ru');
@@ -748,9 +795,15 @@ tester = (() => {
   const buttons = [...document.querySelectorAll('[data-test]')];
   const live = $('byPull');
   const meter = $('pullLevel');
-  let count = null, driver = '';
+  let count = null, driver = '', port='', info=[], legacy=false, last='';
+  const device=()=>info[Number(select.value)] || ['','?','?'];
+  const grip = side=>side==='gl'||side==='gr';
 
   function levels(side){
+    if(grip(side)) {
+      const power=k=>state.enabled?Math.min(.50*state[k],state.grip_limit):0;
+      return [side==='gl'?power('grip_left'):0,side==='gr'?power('grip_right'):0];
+    }
     // The rhythm curve at the third of eight steps, using the unsaved gains.
     const signal = state.erm_floor+(1-state.erm_floor)*Math.pow(3/8,state.curve_exponent);
     const strength = key => state.enabled ? clamp(signal*state.vibration_scale*state[key]) : 0;
@@ -758,6 +811,18 @@ tester = (() => {
   }
 
   function render(){
+    const [name,lt,body]=device();
+    $('powerGL').textContent=percent(levels('gl')[0])+'%';
+    $('powerGR').textContent=percent(levels('gr')[1])+'%';
+    const notes=[port];
+    if(count)notes.push(...[["LT/RT",lt],[tr("handles"),body]].map(([key,v])=>key+' '+(v==='1'?'✓':v==='0'?t('недоступно','unavailable'):t('не проверено','unverified'))));
+    if(port==='Continued')notes.push(t('При эффекте мода дублирующий сигнал игры блокируется.','Mod effects take priority over matching game commands.'));
+    if(port==='Suspect Classic')notes.push(t('В Native курками управляет игра.','Native manages its own triggers.'));
+    if(legacy)notes.push(t('Найден отдельный xbox-grips-092.asi. Отключи его перед использованием встроенной настройки.','Separate xbox-grips-092.asi detected. Disable it before using the built-in setting.'));
+    if(count && lt==='1' && !state.prefer_wgi)notes.push(t('Тест через WGI. Если в игре нет отклика, включи WGI и перезапусти игру.','Preview uses WGI. If the game is silent, enable WGI and restart.'));
+    if(count && lt==='0')notes.push(t('Этот драйвер не сообщает о моторах курков.','This driver reports no trigger motors.'));
+    $('portNote').textContent=notes.filter(Boolean).join(' · ');
+    $('xbox_mix').closest('label').hidden=!!port && port!=='VODKA';
     $('powerLT').textContent=percent(levels('lt')[0])+'%';
     $('powerRT').textContent=percent(levels('rt')[1])+'%';
     select.setAttribute('aria-label',tr('tryPad'));
@@ -766,37 +831,54 @@ tester = (() => {
     for(const button of buttons){
       const side=button.dataset.test;
       const motors=levels(side);
-      button.disabled=status!=='connected' || !motors.some(Boolean);
-      const title=side==='both'?tr('tryBoth'):side.toUpperCase();
+      button.disabled=!count || !state.enabled || (grip(side)?body:lt)==='0' || !motors.some(Boolean);
+      const title=grip(side)?tr(side):side==='both'?tr('tryBoth'):side.toUpperCase();
       button.setAttribute('aria-label',tr('tryTitle')+' · '+title+' '+motors.filter(Boolean).map(v=>percent(v)+'%').join(' / '));
     }
     const note=$('triggerStatus');
     let msg=tr(status);
-    if(count)msg+=' · '+driver+' #'+(Number(select.value)+1);
+    if(count)msg+=' · '+name+' · '+driver+' #'+(Number(select.value)+1);
     if(note.textContent!==msg)note.textContent=msg;
     note.dataset.kind=status==='connected'?'ready':status==='starting'?'':'error';
     live.hidden=false;
-    live.disabled=status!=='connected';
+    live.disabled=status!=='connected'||lt==='0';
     meter.hidden=!count;
   }
 
   function test(mode,side){
     const [l,r]=levels(side);
     if(!count || (!l && !r) || document.hidden)return;
-    host.postMessage([mode,lang,select.value,Math.round(l*65535),Math.round(r*65535)].join(':'));
+    const data=[mode,lang,select.value,Math.round(l*65535),Math.round(r*65535)];
+    if(grip(side))data.push('grips');
+    host.postMessage(data.join(':'));
   }
 
   host.addEventListener('message',event=>{
     if(typeof event.data!=='string')return;
-    const [type,id,a,b]=event.data.split(':');
+    if(event.data.startsWith('profile:')){
+      if(!dirty() && baseText===null){try{importIni(event.data.slice(8),true)}catch{report('invalid')}}
+      return;
+    }
+    if(event.data.startsWith('write:') && pending){
+      const key=event.data.slice(6);
+      if(key==='saved'){
+        baseline=pending.snapshot;original=baseText=pending.text;
+        refresh();setStatus(dirty()?'changed':'saved',dirty()?'warn':'ok');
+      }else report(key==='modified'?'modified':'denied');
+      working=false;pending=null;$('save').disabled=false;
+      return;
+    }
+    const [type,id,a,b,build,old]=event.data.split(':');
     if(type==='pads' && /^\d+$/.test(id)){
       const next=Math.min(Number(id),64);
-      if(next===count && driver===a)return;
+      if(last===event.data)return;
+      last=event.data;port=build||'';legacy=old==='1';
+      info=b?b.split('|').map(s=>s.split(';')):[];
       driver=a==='SDL3'?'SDL3 · WGI':'WGI';
       count=next;
       const selected=select.value;
       select.replaceChildren();
-      for(let n=0;n<count;n++)select.add(new Option(driver+' #'+(n+1),n));
+      for(let n=0;n<count;n++)select.add(new Option((info[n]?.[0]||driver)+' #'+(n+1),n));
       select.value=Number(selected)<count?selected||'0':'0';
       select.hidden=count<=1;
       meter.textContent='';
@@ -808,6 +890,7 @@ tester = (() => {
   for(const button of buttons)button.onclick=()=>test('pulse',button.dataset.test);
   live.onclick=()=>test('press','both');
   const poll=()=>{if(!document.hidden)host.postMessage('pads')};
+  host.postMessage('profile');
   poll();
   setInterval(poll,1200);
   return {render};

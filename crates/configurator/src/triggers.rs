@@ -20,6 +20,7 @@ enum Command {
     Count,
     Stop,
     Play {
+        grips: bool,
         request: u32,
         index: u32,
         left: u16,
@@ -34,9 +35,11 @@ fn parse(message: &str) -> Option<Command> {
         _ => {}
     }
     let mut parts = message.split(':');
-    if parts.next()? != "play" {
-        return None;
-    }
+    let grips = match parts.next()? {
+        "play" => false,
+        "grips" => true,
+        _ => return None,
+    };
     let request = parts.next()?.parse().ok()?;
     let index = parts.next()?.parse().ok()?;
     let left = parts.next()?.parse().ok()?;
@@ -45,6 +48,7 @@ fn parse(message: &str) -> Option<Command> {
         return None;
     }
     Some(Command::Play {
+        grips,
         request,
         index,
         left,
@@ -54,10 +58,16 @@ fn parse(message: &str) -> Option<Command> {
 
 // WGI carries four levels in one struct. Keep the grip levels intact on both
 // the start and stop writes. Do not use grip rumble as a trigger fallback.
-fn set(pad: &Gamepad, left: u16, right: u16) -> windows::core::Result<()> {
+fn set(pad: &Gamepad, left: u16, right: u16, grips: bool) -> windows::core::Result<()> {
     let mut v = pad.Vibration()?;
-    v.LeftTrigger = f64::from(left) / f64::from(u16::MAX);
-    v.RightTrigger = f64::from(right) / f64::from(u16::MAX);
+    let [l, r] = [left, right].map(|n| f64::from(n) / 65535.);
+    if grips {
+        v.LeftMotor = l;
+        v.RightMotor = r;
+    } else {
+        v.LeftTrigger = l;
+        v.RightTrigger = r;
+    }
     pad.SetVibration(v)
 }
 
@@ -68,6 +78,7 @@ enum Device {
 }
 
 struct Channel {
+    grips: bool,
     device: Device,
     output: TriggerOutput,
     pulse: Option<(Instant, [f64; 2])>,
@@ -77,13 +88,13 @@ struct Channel {
 impl Channel {
     fn update(&mut self, sdl: Option<&Controllers>, levels: [f64; 2]) -> Option<[f64; 2]> {
         match &self.device {
-            Device::Sdl(id) => sdl?.read(*id, &mut self.output, levels).ok(),
+            Device::Sdl(id) => sdl?.read(*id, &mut self.output, levels, self.grips).ok(),
             Device::Windows(pad) => {
-                let reading = pad.GetCurrentReading().ok()?;
                 if self.pulse.is_some() {
                     let [lt, rt] = levels.map(|v| (v * f64::from(u16::MAX)).round() as u16);
-                    set(pad, lt, rt).ok()?;
+                    set(pad, lt, rt, self.grips).ok()?;
                 }
+                let reading = pad.GetCurrentReading().ok()?;
                 Some([reading.LeftTrigger, reading.RightTrigger])
             }
         }
@@ -134,7 +145,11 @@ impl Preview {
     pub fn stop(&mut self) {
         if let Some(pad) = self.selected.and_then(|i| self.channels.get_mut(i)) {
             if pad.pulse.is_some() {
-                pad.update(self.sdl.as_ref(), [0., 0.]);
+                for _ in 0..2 {
+                    if pad.update(self.sdl.as_ref(), [0., 0.]).is_some() {
+                        break;
+                    }
+                }
                 pad.pulse = None;
             }
         }
@@ -145,7 +160,11 @@ impl Preview {
             api.refresh();
             (
                 "SDL3",
-                api.supported().into_iter().map(Device::Sdl).collect(),
+                api.available()
+                    .into_iter()
+                    .take(64)
+                    .map(Device::Sdl)
+                    .collect(),
             )
         } else {
             let mut found = vec![];
@@ -164,6 +183,7 @@ impl Preview {
             self.channels = devices
                 .into_iter()
                 .map(|device| Channel {
+                    grips: false,
                     device,
                     output: TriggerOutput::default(),
                     pulse: None,
@@ -171,7 +191,33 @@ impl Preview {
                 })
                 .collect();
         }
-        format!("pads:{}:{driver}", self.channels.len())
+        let meta = self
+            .channels
+            .iter()
+            .map(|c| match &c.device {
+                Device::Sdl(id) => self
+                    .sdl
+                    .as_ref()
+                    .map(|s| s.description(*id))
+                    .unwrap_or_default(),
+                Device::Windows(pad) => {
+                    let name = windows::Gaming::Input::RawGameController::FromGameController(pad)
+                        .and_then(|d| d.DisplayName())
+                        .map(|s| s.to_string_lossy())
+                        .unwrap_or("Windows Gamepad".into());
+                    format!("{};?;?", name.replace([':', '|', ';'], " "))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        let (port, legacy) = crate::controller::installation()
+            .map(|(p, _, l)| (p.label(), l))
+            .unwrap_or(("SDL3", false));
+        format!(
+            "pads:{}:{driver}:{meta}:{port}:{}",
+            self.channels.len(),
+            legacy as u8
+        )
     }
 
     // Refresh the same short SDL leases as in the game. Each channel
@@ -221,6 +267,7 @@ impl Preview {
                 None
             }
             Command::Play {
+                grips,
                 request,
                 index,
                 left,
@@ -231,6 +278,7 @@ impl Preview {
                     "focus"
                 } else if let Some(pad) = self.channels.get_mut(index as usize) {
                     self.selected = Some(index as usize);
+                    pad.grips = grips;
                     let levels = [left, right].map(|v| f64::from(v) / f64::from(u16::MAX));
                     pad.pulse = Some((Instant::now(), levels));
                     if pad.update(self.sdl.as_ref(), levels).is_some() {
@@ -272,6 +320,7 @@ mod tests {
         assert_eq!(
             parse("play:9:0:65535:0"),
             Some(Command::Play {
+                grips: false,
                 request: 9,
                 index: 0,
                 left: 65535,
@@ -281,6 +330,7 @@ mod tests {
         assert_eq!(
             parse("play:4:1:0:18"),
             Some(Command::Play {
+                grips: false,
                 request: 4,
                 index: 1,
                 left: 0,
@@ -290,6 +340,7 @@ mod tests {
         assert_eq!(
             parse("play:5:1:50:70"),
             Some(Command::Play {
+                grips: false,
                 request: 5,
                 index: 1,
                 left: 50,
@@ -298,6 +349,14 @@ mod tests {
         );
         assert_eq!(parse("stop"), Some(Command::Stop));
         assert_eq!(parse("pads"), Some(Command::Count));
+        assert!(matches!(
+            parse("grips:1:0:250:0"),
+            Some(Command::Play {
+                grips: true,
+                right: 0,
+                ..
+            })
+        ));
     }
     #[test]
     fn rejects_other_motors_invalid_values_and_unbounded_durations() {

@@ -138,6 +138,9 @@ pub struct TriggerRuntime {
     weapon_broken: bool,
     weapon_pulse_remaining_s: f64,
     vib_phase: f64,
+    steady_for: f64,
+    anchor: f64,
+    road_level: f64,
 }
 
 impl TriggerRuntime {
@@ -153,6 +156,7 @@ impl TriggerRuntime {
     /// the worker thread wakes after the second transition.
     pub fn sync_epoch(&mut self, epoch: u64) {
         if self.last_epoch != epoch {
+            self.steady_for = 0.;
             // A parameter change while holding the wall is not another shot.
             // A skipped transition can contain an Off -> Weapon cycle.
             if epoch.wrapping_sub(self.last_epoch) > 1 {
@@ -177,8 +181,24 @@ impl TriggerRuntime {
             return 0.0;
         }
 
+        // A road or impact effect may have a non-zero amplitude in zone
+        // zero. A released trigger must also cancel any outstanding pulse.
+        if !trigger_pull.is_finite() || trigger_pull <= cfg.rest_deadzone {
+            self.reset();
+            return 0.0;
+        }
         let pull = trigger_pull.clamp(0.0, 1.0);
         let dt_s = dt_s.clamp(0.0, 1.0);
+        // An abandoned effect must not buzz indefinitely on a stuck axis.
+        if (pull - self.anchor).abs() > 0.025 {
+            self.anchor = pull;
+            self.steady_for = 0.;
+        } else {
+            self.steady_for += dt_s;
+        }
+        if self.steady_for >= 45.0 {
+            return 0.;
+        }
         let pull_speed = ((pull - self.prev_pull) / dt_s.max(0.001)).clamp(0.0, 8.0);
         self.prev_pull = pull;
 
@@ -186,6 +206,7 @@ impl TriggerRuntime {
         let zone = (position.round() as usize).min(9);
         if !matches!(effect, TriggerEffect::Vibration { .. }) {
             self.vib_phase = 0.0;
+            self.road_level = 0.;
         }
 
         let raw = match effect {
@@ -209,7 +230,7 @@ impl TriggerRuntime {
                     } else {
                         0.0
                     };
-                    self.evaluate_resistance(level, pull, pull_speed, dt_s, cfg)
+                    self.evaluate_resistance(level, pull_speed, dt_s, cfg)
                 }
             }
             TriggerEffect::MultiFeedback { zones } => {
@@ -221,7 +242,7 @@ impl TriggerRuntime {
                 } else {
                     strength_to_curved(s, cfg)
                 };
-                self.evaluate_resistance(level, pull, pull_speed, dt_s, cfg)
+                self.evaluate_resistance(level, pull_speed, dt_s, cfg)
             }
             TriggerEffect::SlopeFeedback {
                 start_pos,
@@ -241,7 +262,7 @@ impl TriggerRuntime {
                     let s1 = strength_to_curved(end_strength, cfg);
                     s0 + (s1 - s0) * t
                 };
-                self.evaluate_resistance(level, pull, pull_speed, dt_s, cfg)
+                self.evaluate_resistance(level, pull_speed, dt_s, cfg)
             }
             TriggerEffect::Weapon {
                 start_pos,
@@ -275,7 +296,7 @@ impl TriggerRuntime {
                         self.weapon_pulse_remaining_s =
                             (self.weapon_pulse_remaining_s - dt_s).max(0.0);
                         // A short spin-up plateau followed by a continuous decay.
-                        peak * smoothstep(self.weapon_pulse_remaining_s / (0.80 * total_s))
+                        peak * smoothstep(self.weapon_pulse_remaining_s / (0.92 * total_s))
                     } else if zone < end && !self.weapon_broken {
                         let start_edge = start as f64 - 0.5;
                         let travel = (position - start_edge) / (wall - start_edge);
@@ -298,6 +319,7 @@ impl TriggerRuntime {
                     let amp = amplitudes[zone];
                     if amp == 0 {
                         self.vib_phase = 0.0;
+                        self.road_level = 0.;
                         0.0
                     } else {
                         let eff_hz = map_erm_frequency(frequency_hz);
@@ -305,7 +327,14 @@ impl TriggerRuntime {
                         self.vib_phase = (phase + dt_s * eff_hz).fract();
                         // Round off each hit and keep a silent interval between hits.
                         let pulse = smoothstep((0.62 - phase) / 0.42);
-                        strength_to_curved(amp, cfg) * pulse * cfg.vibration_scale
+                        let target = strength_to_curved(amp, cfg);
+                        if self.road_level == 0. {
+                            self.road_level = target;
+                        } else {
+                            self.road_level +=
+                                (target - self.road_level) * (1. - (-dt_s / 0.035).exp());
+                        }
+                        self.road_level * pulse * cfg.vibration_scale
                     }
                 }
             }
@@ -321,15 +350,8 @@ impl TriggerRuntime {
         self.bite_peak = 0.0;
     }
 
-    fn evaluate_resistance(
-        &mut self,
-        level: f64,
-        pull: f64,
-        pull_speed: f64,
-        dt_s: f64,
-        cfg: &Config,
-    ) -> f64 {
-        if cfg.resistance_scale <= 0.0 || pull <= cfg.rest_deadzone || level <= 0.0 {
+    fn evaluate_resistance(&mut self, level: f64, pull_speed: f64, dt_s: f64, cfg: &Config) -> f64 {
+        if cfg.resistance_scale <= 0.0 || level <= 0.0 {
             self.clear_resistance();
             return 0.0;
         }
@@ -337,7 +359,8 @@ impl TriggerRuntime {
         let bite_s = f64::from(cfg.bite_pulse_ms.clamp(15, 150)) / 1000.0;
         let delta = level - self.prev_resist_level;
         self.prev_resist_level = level;
-        if delta > 0.04 && pull_speed > 0.0 {
+        if delta > 0.04 && pull_speed > 0.0 && (self.bite_pulse_remaining_s <= dt_s || delta > 0.25)
+        {
             self.bite_pulse_remaining_s = bite_s;
             self.bite_peak = (level + 0.40 * delta).min(1.0);
         } else {
@@ -348,9 +371,9 @@ impl TriggerRuntime {
         let motion = (pull_speed * 0.04).min(0.16);
         let target = level * (0.80 + motion);
         let tau = if target > self.hold_level {
-            0.022
+            0.034
         } else {
-            0.014
+            0.020
         };
         self.hold_level += (target - self.hold_level) * (1.0 - (-dt_s / tau).exp());
         let accent = self.bite_peak * smoothstep(self.bite_pulse_remaining_s / bite_s);
@@ -387,6 +410,21 @@ fn map_erm_frequency(frequency_hz: u8) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_hold_stops_and_rearms_on_motion() {
+        let mut rt = TriggerRuntime::default();
+        let cfg = Config::default();
+        let effect = TriggerEffect::Feedback {
+            start_pos: 1,
+            strength: 5,
+        };
+        for _ in 0..47 {
+            rt.evaluate(effect, 0.8, 1., 1., &cfg);
+        }
+        assert_eq!(rt.evaluate(effect, 0.801, 0.004, 1., &cfg), 0.);
+        assert!(rt.evaluate(effect, 0.6, 0.004, 1., &cfg) > 0.);
+    }
 
     #[test]
     fn off_effect_returns_zero() {
@@ -477,6 +515,21 @@ mod tests {
         let _ = rt.evaluate(eff, 0.40, 0.016, 1.0, &cfg);
         let second_snap = rt.evaluate(eff, 0.70, 0.016, 1.0, &cfg);
         assert_eq!(second_snap, 1.0);
+    }
+
+    #[test]
+    fn release_silences_road_effects_even_with_a_nonzero_first_zone() {
+        let cfg = Config::default();
+        let mut rt = TriggerRuntime::default();
+        let road = TriggerEffect::Vibration {
+            frequency_hz: 40,
+            amplitudes: [8; 10],
+        };
+        assert!(rt.evaluate(road, 0.6, 0.004, 1.0, &cfg) > 0.);
+        for pull in [0., cfg.rest_deadzone, f64::NAN, f64::INFINITY] {
+            assert_eq!(rt.evaluate(road, pull, 0.004, 1.0, &cfg), 0.);
+        }
+        assert!(rt.evaluate(road, 0.5, 0.004, 1.0, &cfg) > 0.);
     }
 
     #[test]

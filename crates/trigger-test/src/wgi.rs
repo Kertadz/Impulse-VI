@@ -2,7 +2,7 @@ use std::thread;
 use std::time::Duration;
 
 use windows::core::PCWSTR;
-use windows::Gaming::Input::{Gamepad, GamepadVibration, RawGameController};
+use windows::Gaming::Input::{Gamepad, RawGameController};
 use windows::Win32::Foundation::{FreeLibrary, RPC_E_CHANGED_MODE};
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
@@ -96,21 +96,19 @@ impl WgiGamepadGuard {
     }
 
     pub fn set_triggers(&self, left: f64, right: f64) -> Result<(), String> {
-        let vibration = GamepadVibration {
-            LeftMotor: 0.0,
-            RightMotor: 0.0,
-            LeftTrigger: left.clamp(0.0, 1.0),
-            RightTrigger: right.clamp(0.0, 1.0),
-        };
+        // WGI takes all four values together. Preserve the grip pair even
+        // when stopping the preview, since the game can still own that pair.
+        let mut vibration = self.gamepad.Vibration()
+            .map_err(|e| format!("Gamepad::Vibration failed: {e}"))?;
+        vibration.LeftTrigger = left.clamp(0.0, 1.0);
+        vibration.RightTrigger = right.clamp(0.0, 1.0);
         self.gamepad
             .SetVibration(vibration)
             .map_err(|e| format!("Gamepad::SetVibration({left:.2}, {right:.2}) failed: {e}"))
     }
 
     pub fn stop(&self) -> Result<(), String> {
-        self.gamepad
-            .SetVibration(GamepadVibration::default())
-            .map_err(|e| format!("Gamepad::SetVibration(0) failed: {e}"))
+        self.set_triggers(0.0, 0.0)
     }
 }
 

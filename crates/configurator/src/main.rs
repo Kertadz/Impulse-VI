@@ -2,6 +2,10 @@
 
 mod controller;
 mod live;
+#[allow(dead_code)]
+#[path = "../../impulse-asi/src/port.rs"]
+mod port;
+mod profile;
 mod triggers;
 
 use std::{cell::RefCell, sync::mpsc};
@@ -149,6 +153,11 @@ unsafe fn attach(hwnd: HWND, controller: &ICoreWebView2Controller) -> windows::c
         })),
         &mut token,
     )?;
+    let profile = RefCell::new(
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| profile::Profile::open(exe.parent()?)),
+    );
     view.add_WebMessageReceived(
         &WebMessageReceivedEventHandler::create(Box::new(move |web, args| {
             let (Some(_web), Some(args)) = (web, args) else {
@@ -162,6 +171,18 @@ unsafe fn attach(hwnd: HWND, controller: &ICoreWebView2Controller) -> windows::c
             let mut data = PWSTR::null();
             args.TryGetWebMessageAsString(&mut data)?;
             let data = take_pwstr(data);
+            if let Some(text) = data.strip_prefix("save:") {
+                let result = match profile.borrow_mut().as_mut() {
+                    Some(p) if GetForegroundWindow() == hwnd => match p.save(text) {
+                        Ok(()) => "saved",
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => "modified",
+                        Err(_) => "denied",
+                    },
+                    _ => "denied",
+                };
+                _web.PostWebMessageAsString(&HSTRING::from(format!("write:{result}")))?;
+                return Ok(());
+            }
             if data.len() > 64 {
                 return Ok(());
             }
@@ -170,6 +191,14 @@ unsafe fn attach(hwnd: HWND, controller: &ICoreWebView2Controller) -> windows::c
                     live::launch(options, mode == "pulse")
                 }
                 _ if data == "pads" => send(data),
+                _ if data == "profile" => {
+                    if let Some(p) = profile.borrow().as_ref() {
+                        _web.PostWebMessageAsString(&HSTRING::from(format!(
+                            "profile:{}",
+                            p.raw()
+                        )))?;
+                    }
+                }
                 _ => {}
             }
             Ok(())

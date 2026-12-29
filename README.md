@@ -1,45 +1,33 @@
-**English** · [Русский](README.ru.md)
+[Русский](README.ru.md) · **English**
 
-# Impulse VI
+# Impulse VI 1.3.0
 
-**[Download v1.2.0 for Windows x64](https://github.com/Kertadz/Impulse-VI/releases/download/v1.2.0/Impulse-VI-v1.2.0-win64.zip)** · [Release notes](https://github.com/Kertadz/Impulse-VI/releases/tag/v1.2.0)
+Tune Xbox and GameSir vibration for GTA VI on Windows x64. Impulse VI translates L2 and R2 effects into trigger pulses and provides independent left and right grip controls.
 
-Impulse VI translates GTA VI’s adaptive trigger effects into independent **LT and RT vibration** on Xbox and GameSir controllers when playing through VODKA. You can feel the trigger firm up as you squeeze, then get a short kick that fades after the shot. The game controls the timing and strength of grip rumble.
+[Published builds](https://github.com/Kertadz/Impulse-VI/releases) · [Installation guide](docs/INSTALL.txt)
 
-![Impulse VI configurator with the G7 Pro Strong profile at 115% LT and 120% RT](docs/images/configurator-en.png)
+## Installation
 
-## Install or upgrade
+1. Close the game. Back up the previous plugin and INI. Rename a separate `xbox-grips-092.asi` to `xbox-grips-092.asi.off`.
+2. Copy the contents of `mods` into the port's mods folder. Keep one ASI. Keep WebView2Loader.dll beside the configurator if supplied. Preserve your INI when upgrading.
+3. Enable ASI loading and SDL3 in the host. Open `mods\impulse-vi-configurator.exe`. The offline app uses WebView2 and opens the adjacent INI automatically. Reopen it after external edits.
 
-You need **Windows 10 or 11 x64**, VODKA with SDL3 enabled, and a controller with separate trigger motors. The mod targets `game_scarlett_master.exe` build `1.0.2.1`. VODKA `0.9.1` was the reference for the effect hook. Other builds may not pass effects to the mod.
+| Port | Setup |
+| --- | --- |
+| VODKA, Continued, Tequila | Use `mods` beside the EXE. Impulse VI takes priority over duplicate trigger commands while its effects run. |
+| Suspect Classic | Use `%LOCALAPPDATA%\Suspect\mods`. The plugin uses the active runtime's SDL3. The preview chooses the latest installed Classic version. |
+| Larp More Better, UltraCore, other builds | Experimental. Requires ASI loading, compatible SDL3 and matching game effects. The plugin also recognizes a shared mods folder one level above a bin or UltraCore directory. |
+| Suspect Native, Tequila Native | The plugin skips these processes. Suspect Native has its own trigger support. |
 
-1. Close the game and extract the [release ZIP](https://github.com/Kertadz/Impulse-VI/releases/download/v1.2.0/Impulse-VI-v1.2.0-win64.zip). Under **Assets**, choose `Impulse-VI-v1.2.0-win64.zip`. The **Source code** archives do not contain the compiled mod.
-2. Copy the archive’s `mods` folder into the directory containing `vodka.exe`. Check for `VODKA\mods\impulse_vi.asi` and `VODKA\mods\impulse_vi.ini`.
-3. Connect your controller, launch the game, and try aiming and firing. The mod plays effects sent by the game. Pressing a trigger in a menu may produce no vibration.
+Tests cover directory layouts and virtual gamepads. Physical in-game support varies by build and driver. Target game build 1.0.2.1.
 
-**Upgrading from v1.0.0 or v1.1.0?** Add `impulse-vi-configurator.exe`, replace `impulse_vi.asi` and keep your existing `impulse_vi.ini`. If your ASI is in `plugins`, update it there and keep just one copy. Settings and logs belong in `VODKA\mods` regardless of the loader. With multiple pads, start with `gamepad_index = -1` because v1.2.0 uses SDL3 controller indices.
+## Setup and preview
 
-## Preview the triggers without launching the game
-
-Run `mods\impulse-vi-configurator.exe`. It uses the emulator's existing `SDL3.dll` one folder above `mods` and the Microsoft Edge WebView2 Runtime. If the build includes `WebView2Loader.dll`, keep it next to the EXE. The app keeps its private WebView profile in `Impulse-VI.WebView2` beside the EXE.
-
-1. Choose **Open INI** and select your current `mods\impulse_vi.ini`. Adjust LT and RT. The preview uses your current slider values before you save.
-2. Choose **LT**, **RT** or **Both**. A separate window sends three pulses over 1.2 seconds. Close it to stop the test. Each button shows the motor output for a level 3 of 8 signal. The sliders set the gain applied to effects.
-3. For the G7 Pro, choose **Test by squeezing a trigger**. Keep the small window active. Release both triggers, then squeeze LT and RT in turn. Watch each trigger's travel in percent. Closing the window or switching away stops the test. The window closes after 30 seconds.
-
-## Adjust vibration strength
-
-1. Launch `mods\impulse-vi-configurator.exe`. Choose **Open INI** and select your current `VODKA\mods\impulse_vi.ini`.
-2. Adjust LT and RT independently. Select **Link triggers** to set both to the same strength the next time you move either slider.
-3. Choose **Save to mods** and select the `VODKA\mods` folder. If your browser cannot write directly, expand the INI preview and paste the text into the file yourself.
-
-The mod reloads settings about once a second. **Restart the game** after changing `sdl_wgi`.
-
-| Starting point | LT | RT |
-| --- | ---: | ---: |
-| Stock INI in the ZIP | 75% | 85% |
-| **G7 Pro · Strong** preset | 115% | 120% |
-
-**0%** mutes one trigger. **100%** keeps the original signal strength. Values up to **150%** boost lighter effects. Once the motor reaches its limit, raising the slider further cannot make that hit stronger. For a more noticeable shot, increase **Shot duration**.
+- Comfort, Realism, Sport and GameSir G7 Pro adjust all four motors. Undo restores saved values. Defaults restores the bundled settings.
+- With the game closed, test LT, RT and each grip independently. Grip previews use half input with the selected limit. The press test lasts up to 30 seconds. Close the test or switch windows to stop.
+- Save changes. Strength updates within about one second. Restart the game for WGI or Xbox mixer changes. The G7 Pro preset uses LT 115% and RT 120%. The bundled INI uses 75% and 85%.
+- Set all three grip controls to 100% to keep the original input. For silent grips set the limit to 0% with the mod enabled. The filter applies to the selected SDL3 gamepad.
+- The Xbox option skips the DualSense mixer in stock VODKA 0.9.2 for this session. Turn it off and restart before using a DualSense.
 
 <details>
 <summary>Manual INI settings</summary>
@@ -48,8 +36,10 @@ See the [bundled impulse_vi.ini](docs/impulse_vi.ini). To change just the trigge
 
 | Setting | What it controls |
 | --- | --- |
+| `grip_left`, `grip_right`, `grip_limit` | Independent gain and shared cap, 0 to 1. |
+| `xbox_mix` | Xbox mixer workaround for stock VODKA 0.9.2. |
 | `enabled` | Set to `false` to stop trigger effects. |
-| `sdl_wgi` | `true` requests Windows.Gaming.Input before SDL3 initializes controllers. With `false`, the game selects the driver. |
+| `prefer_wgi` | Default `false`. If your G7 Pro has silent LT/RT, request WGI at startup and restart the game. The legacy `sdl_wgi` key is ignored. |
 | `gamepad_index` | Use `-1` for automatic selection or `0` to `15` for a specific SDL3 slot. |
 | `left_intensity`, `right_intensity` | Overall LT and RT strength, independently adjustable from `0.0` to `1.5`. |
 | `resistance_scale` | Strength of sustained resistance and weapon take-up, from `0.0` to `1.5`. |
@@ -63,20 +53,16 @@ See the [bundled impulse_vi.ini](docs/impulse_vi.ini). To change just the trigge
 
 </details>
 
+After 45 seconds with a steady effect and unchanged trigger position, output stops. Move the trigger to resume.
+
 ## If the grips rumble but the triggers stay quiet
 
 1. **Check controller mode.** On a GameSir G7 Pro, start with Xbox One / GIP mode at 250 or 500 Hz in GameSir Nexus. Windows may hide the independent LT and RT channels if it sees an Xbox 360 controller.
-2. **Check SDL3 input.** Set `sdl_wgi = true` and `enabled = true` under `[general]`, then restart the game. Keep the game in the foreground during the test.
+2. **Check trigger support.** Set `enabled = true`. If SDL3 only exposes grip rumble, set `prefer_wgi = true` in `[general]` and restart the game. An already initialized SDL driver stays active.
 3. **Test the motors outside the game.** Run `tools\impulse-vi-trigger-test.exe` from the extracted archive and keep the test window focused. You should feel LT, then RT, then both. The tool can use WGI directly. The in-game mod needs SDL3 to expose trigger support.
 4. **If the standalone test passes but the game stays quiet**, set `debug_log = true` before launching. Aim and fire, then check `VODKA\mods\impulse_vi.log`. Look for `SDL3 trigger output ready` to confirm that the mod found a compatible controller. The `L2` and `R2` entries show which effects the game sent.
 
 In a standalone test with VODKA’s SDL3 library, both G7 Pro triggers vibrated when pressed with WGI enabled. In XInput mode, SDL3 exposed only the grip motors on the same controller.
-
-## How it works
-
-Impulse VI reads the game’s L2 and R2 effects and maps them to pulse strength and timing through [SDL_RumbleGamepadTriggers](https://wiki.libsdl.org/SDL3/SDL_RumbleGamepadTriggers). The motors simulate changes in resistance through vibration. They cannot physically block trigger travel. The mod stops trigger effects when the game loses focus.
-
-The INI and optional log stay in `VODKA\mods`. With `debug_log = false` the mod skips all log creation and writes. If the folder is unavailable, the mod uses built-in defaults.
 
 <details>
 <summary>Build compatibility and game effects</summary>
@@ -101,3 +87,5 @@ Copy `target\release\impulse_vi.dll` as `impulse_vi.asi`. The test utility is at
 Close the game and the configurator. Remove `impulse-vi-configurator.exe`, the `Impulse-VI.WebView2` folder and `WebView2Loader.dll` if included with the EXE. Remove the installed `impulse_vi.asi`. Delete `impulse_vi.ini` and `impulse_vi.log` from `VODKA\mods` if you no longer need them.
 
 [MIT License](LICENSE)
+
+[MinHook](docs/THIRD-PARTY.txt)

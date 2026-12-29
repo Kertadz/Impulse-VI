@@ -56,6 +56,7 @@ jobs:
           Copy-Item README.md dist/staging/
           Copy-Item README.ru.md dist/staging/
           Copy-Item LICENSE dist/staging/
+          Copy-Item docs/THIRD-PARTY.txt dist/staging/
           Copy-Item docs/INSTALL.txt dist/staging/
           Compress-Archive -Path dist/staging/* -DestinationPath dist/Impulse-VI-win64.zip -Force
 
@@ -72,6 +73,13 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { exit 0 }
           $asset = "dist/Impulse-VI-$tag-win64.zip"
           Copy-Item dist/Impulse-VI-win64.zip $asset -Force
-          gh release create $tag $asset --title "Impulse VI $tag" --generate-notes
+          $notes = "docs/releases/$tag.md"
+          if (Test-Path -LiteralPath $notes) {
+            gh release create $tag $asset --verify-tag --title "Impulse VI $tag" --notes-file $notes
+          } else {
+            gh release create $tag $asset --verify-tag --title "Impulse VI $tag" --generate-notes
+          }
