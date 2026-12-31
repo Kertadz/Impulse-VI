@@ -63,6 +63,10 @@ impl Sdl {
     /// Used only by the standalone preview or an explicit trigger-compatibility
     /// request at startup. Never reinitialize the host's open controllers.
     pub fn prepare_wgi(path: &Path) -> Result<Self, &'static str> {
+        Self::prepare_wgi_for_host(path, false)
+    }
+
+    pub fn prepare_wgi_for_host(path: &Path, continued_legacy: bool) -> Result<Self, &'static str> {
         if !path.is_absolute() {
             return Err("Expected an absolute path to the host SDL3.dll");
         }
@@ -105,11 +109,17 @@ impl Sdl {
                 (c"SDL_JOYSTICK_WGI", c"1"),
                 (c"SDL_JOYSTICK_GAMEINPUT", c"0"),
                 (c"SDL_XINPUT_ENABLED", c"0"),
+                // On Continued Legacy, DirectInput may claim a wireless Xbox
+                // controller before WGI can enumerate its trigger motors.
+                (c"SDL_JOYSTICK_DIRECTINPUT", c"0"),
             ];
             // Respect existing preferences, including those from the environment.
-            // Check all three before writing so a conflict cannot leave a half-switch.
+            // Check all applicable hints before writing so a conflict cannot leave a half-switch.
             let mut missing = Vec::new();
             for (key, value) in options {
+                if !continued_legacy && key == c"SDL_JOYSTICK_DIRECTINPUT" {
+                    continue;
+                }
                 let current = get(key.as_ptr());
                 if current.is_null() {
                     missing.push((key, value));

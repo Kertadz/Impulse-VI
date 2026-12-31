@@ -41,7 +41,7 @@ fn pack(l: u16, r: u16) -> u32 {
 #[ignore = "set IMPULSE_TEST_SDL to an absolute path to a trusted SDL3.dll"]
 fn virtual_routing() {
     let path = std::env::var_os("IMPULSE_TEST_SDL").unwrap();
-    let mut api = Sdl::prepare_wgi(std::path::Path::new(&path)).unwrap();
+    let mut api = Sdl::prepare_wgi_for_host(std::path::Path::new(&path), true).unwrap();
     unsafe {
         let h = GetModuleHandleW(windows::core::w!("SDL3.dll")).unwrap();
         macro_rules! load {
@@ -50,6 +50,18 @@ fn virtual_routing() {
                     GetProcAddress(h, windows::core::s!($name)).unwrap(),
                 )
             };
+        }
+        let hint = load!(
+            "SDL_GetHint",
+            unsafe extern "C" fn(*const std::ffi::c_char) -> *const std::ffi::c_char
+        );
+        for (name, value) in [
+            (c"SDL_JOYSTICK_WGI", c"1"),
+            (c"SDL_JOYSTICK_DIRECTINPUT", c"0"),
+        ] {
+            let actual = hint(name.as_ptr());
+            assert!(!actual.is_null());
+            assert_eq!(std::ffi::CStr::from_ptr(actual), value);
         }
         let init = load!("SDL_Init", unsafe extern "C" fn(u32) -> bool);
         let attach = load!(

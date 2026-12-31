@@ -55,6 +55,11 @@ pub fn run_worker(dir: Option<ModsDir>) {
         return;
     }
     let mut cfg = config::load_or_create(dir.as_ref());
+    // Continued Legacy reads this preference before creating its pad pipeline.
+    // Preserve launcher overrides, including an explicit opt-out.
+    if cfg.enabled && port == Port::Continued && std::env::var_os("LARP_DS_TRIGGERS").is_none() {
+        std::env::set_var("LARP_DS_TRIGGERS", "1");
+    }
     let mix = cfg.enabled && cfg.xbox_mix && port == Port::Vodka && hooks::stock_092();
     if mix {
         // Only the current game launch. Do this before SDL or any scanning.
@@ -72,7 +77,12 @@ pub fn run_worker(dir: Option<ModsDir>) {
     let mut api = None;
     if cfg.enabled && cfg.prefer_wgi {
         if let Some(dir) = &dir {
-            match Sdl::prepare_wgi(&dir.host_sdl()) {
+            let result = if port == Port::Continued {
+                Sdl::prepare_wgi_for_host(&dir.host_sdl(), true)
+            } else {
+                Sdl::prepare_wgi(&dir.host_sdl())
+            };
+            match result {
                 Ok(sdl) => {
                     api = Some(sdl);
                     logger::always("Requested SDL3 WGI trigger compatibility for this launch");
