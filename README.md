@@ -58,7 +58,7 @@ After 45 seconds with a steady effect and unchanged trigger position, output sto
 ## If the grips rumble but the triggers stay quiet
 
 1. **Check controller mode.** On a GameSir G7 Pro, start with Xbox One / GIP mode at 250 or 500 Hz in GameSir Nexus. Windows may hide the independent LT and RT channels if it sees an Xbox 360 controller.
-2. **Check trigger support.** Set `enabled = true`. If SDL3 only exposes grip rumble, set `prefer_wgi = true` in `[general]` and restart the game. An already initialized SDL driver stays active.
+2. **Check trigger support.** Set `enabled = true`. If SDL3 only exposes grip rumble, set `prefer_wgi = true` in `[general]` and restart the game. An already initialized SDL driver stays active. On Vodka Continued Legacy only, this preference also disables DirectInput for the game process to help with wireless Xbox detection at startup. Leave it off for DirectInput devices. When enabled, the mod requests trigger effects on Continued Legacy unless `LARP_DS_TRIGGERS` is already set.
 3. **Test the motors outside the game.** Run `tools\impulse-vi-trigger-test.exe` from the extracted archive and keep the test window focused. You should feel LT, then RT, then both. The tool can use WGI directly. The in-game mod needs SDL3 to expose trigger support.
 4. **If the standalone test passes but the game stays quiet**, set `debug_log = true` before launching. Aim and fire, then check `VODKA\mods\impulse_vi.log`. Look for `SDL3 trigger output ready` to confirm that the mod found a compatible controller. The `L2` and `R2` entries show which effects the game sent.
 
